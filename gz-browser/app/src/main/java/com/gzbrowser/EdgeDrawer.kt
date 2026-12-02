@@ -194,13 +194,14 @@ internal fun MainActivity.showEdgeDrawer() {
         if (on && !fullscreen()) setFullscreen(true) else updateChrome()
     }
     row("Main menu", null) { showMenu() }
+    row("Open HTML file", null) { pickHtmlFile() }
     row("Show floating buttons (3 s)", null) { revealFloats() }
     row("Move handle to other side", null) {
         prefs.edit().putBoolean("drawer_right", !right).apply()
         positionEdgeHandle()
     }
 
-    val cardH = dp(48) * 5 + dp(12)
+    val cardH = dp(48) * 6 + dp(12)
     val pH = parent.height
     val top = ((prefs.getFloat("drawer_y", 0.35f) * pH).toInt() - cardH / 2).coerceIn(dp(8), (pH - cardH - dp(8)).coerceAtLeast(dp(8)))
     val lp = FrameLayout.LayoutParams(dp(230), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or (if (right) Gravity.END else Gravity.START))

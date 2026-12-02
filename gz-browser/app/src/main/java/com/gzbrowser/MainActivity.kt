@@ -28,6 +28,7 @@ import android.os.Message
 import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.InputDevice
@@ -118,6 +119,7 @@ class MainActivity : Activity() {
         const val REQ_EXPORT = 41
         const val REQ_IMPORT = 42
         const val REQ_FILE = 43
+        const val REQ_HTML = 44
         // Theme colors. Filled from Theme presets / user accent by applyTheme().
         var C_BG = 0xFF0B1626.toInt()
         var C_SURFACE = 0xFF12263F.toInt()
@@ -223,9 +225,64 @@ class MainActivity : Activity() {
         cleanupFloats()
         refreshFloats()
         if (!restoreSession()) openTab(startUrl())
+        if (savedInstanceState == null) handleViewIntent(intent)
         applySystemBars()
         updateChrome()
         scheduleHide()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    // ---------- Local HTML files ----------
+
+    private fun gamesDir(): File = File(filesDir, "games").apply { mkdirs() }
+
+    /** Address-bar text: a local page shows just its file name. */
+    private fun displayUrl(url: String): String = if (url.startsWith("file:")) url.substringAfterLast('/') else url
+
+    /** Another app (file manager) asked Gz Browser to open an .html file. */
+    private fun handleViewIntent(i: Intent?) {
+        val uri = i?.data ?: return
+        if (i.action != Intent.ACTION_VIEW) return
+        setIntent(Intent(Intent.ACTION_MAIN))   // so a later restore doesn't open it again
+        openLocalHtml(uri)
+    }
+
+    fun pickHtmlFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        try { startActivityForResult(i, REQ_HTML) } catch (e: Exception) { toast("No file picker found") }
+    }
+
+    /** Copies the chosen file into the app's private games folder and opens it from there (so it survives restarts). */
+    private fun openLocalHtml(uri: Uri) {
+        try {
+            var name = "page.html"
+            if (uri.scheme == "content") {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0)?.let { n -> name = n }
+                }
+            } else uri.lastPathSegment?.let { name = it.substringAfterLast('/') }
+            name = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+            if (!name.lowercase().let { it.endsWith(".html") || it.endsWith(".htm") }) name += ".html"
+            val f = File(gamesDir(), name)
+            val inp = contentResolver.openInputStream(uri)
+            if (inp == null) { toast("Couldn't read the file"); return }
+            inp.use { src -> FileOutputStream(f).use { out -> src.copyTo(out) } }
+            val url = Uri.fromFile(f).toString()
+            val existing = tabs.firstOrNull { it.url == url }
+            if (existing != null) {
+                existing.pending = null
+                if (existing.isHome) setHome(existing, false)
+                switchTo(existing)
+                existing.web.loadUrl(url)   // the file may have been updated
+            } else openTab(url)
+            if (!fullscreen()) setFullscreen(true)
+        } catch (e: Exception) {
+            toast("Couldn't open the file: ${e.message}")
+        }
     }
 
     override fun onPause() {
@@ -263,7 +320,7 @@ class MainActivity : Activity() {
         s.mediaPlaybackRequiresUserGesture = false
         s.javaScriptCanOpenWindowsAutomatically = true   // popups reach onCreateWindow, which blocks ad ones
         s.setSupportMultipleWindows(true)                // window.open / target=_blank are loaded in the same tab
-        s.allowFileAccess = false
+        s.allowFileAccess = true   // only for pages in the app's own games folder: shouldOverrideUrlLoading blocks every other file: address
         s.allowContentAccess = false
         s.useWideViewPort = true
         s.displayZoomControls = false
@@ -364,9 +421,9 @@ class MainActivity : Activity() {
                 tab.url = url
                 tab.favicon = null
                 if (applySiteMode(tab, url)) { view?.post { view.reload() }; return }
-                history.add(url)
+                if (!url.startsWith("file:")) history.add(url)
                 if (tab === current) {
-                    if (!tab.isHome && !urlBar.hasFocus()) urlBar.setText(url)
+                    if (!tab.isHome && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
                     if (url.startsWith("http")) prefs.edit().putString("last_url", url).apply()
                     updateLoadProgress(5)
                 }
@@ -378,7 +435,7 @@ class MainActivity : Activity() {
                 tab.url = url
                 scheduleSession()
                 if (tab === current) {
-                    if (!tab.isHome && !urlBar.hasFocus()) urlBar.setText(url)
+                    if (!tab.isHome && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
                     prefs.edit().putString("last_url", url).apply()
                 }
             }
@@ -409,7 +466,14 @@ class MainActivity : Activity() {
                         }
                         return false
                     }
-                    "about", "data", "blob", "javascript", "file" -> return false
+                    "about", "data", "blob", "javascript" -> return false
+                    "file" -> {
+                        // Only pages saved in the games folder may open; a website can't reach any other file on the phone.
+                        val p = try { File(u.path ?: "").canonicalPath } catch (e: Exception) { "" }
+                        if (p.startsWith(gamesDir().canonicalPath + File.separator)) return false
+                        toast("Blocked: that local file isn't in Gz's games folder")
+                        return true
+                    }
                 }
                 // Only a tap can open another app, and only for a short list of safe schemes.
                 if (request.hasGesture() && u.scheme in setOf("mailto", "tel", "market")) {
@@ -548,7 +612,7 @@ class MainActivity : Activity() {
             if (!urlBar.hasFocus()) urlBar.setText("")
         } else {
             homeView.visibility = View.GONE
-            if (!urlBar.hasFocus()) urlBar.setText(tab.url)
+            if (!urlBar.hasFocus()) urlBar.setText(displayUrl(tab.url))
         }
     }
 
@@ -1312,6 +1376,7 @@ class MainActivity : Activity() {
             },
             MenuItem(R.drawable.ic_m_home, "Home", null) { goHome() },
             MenuItem(R.drawable.ic_m_history, "History", null) { showHistory() },
+            MenuItem(R.drawable.ic_m_file, "Open HTML file", null) { pickHtmlFile() },
             MenuItem(R.drawable.ic_m_desktop, "Desktop site", if (desk) "On" else "Off") { toggleDesktop(host, desk) },
             MenuItem(R.drawable.ic_m_full, "Full screen", if (fullscreen()) "On" else "Off") { setFullscreen(!fullscreen()) },
             MenuItem(R.drawable.ic_bm_width, "Page width", "${prefs.getInt("width_pct", 100)}%") { widthDialog() },
@@ -2796,6 +2861,11 @@ class MainActivity : Activity() {
             fileCb = null
             val picked = if (resultCode == RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
             cb?.onReceiveValue(picked)   // null = cancelled; must always be answered or the page's picker stays stuck
+            return
+        }
+        if (requestCode == REQ_HTML) {
+            val picked = data?.data
+            if (resultCode == RESULT_OK && picked != null) openLocalHtml(picked)
             return
         }
         val uri = data?.data
