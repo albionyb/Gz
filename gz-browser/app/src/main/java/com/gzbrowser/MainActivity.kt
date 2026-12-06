@@ -61,6 +61,7 @@ import java.io.ByteArrayInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -252,8 +253,31 @@ class MainActivity : Activity() {
     }
 
     fun pickHtmlFile() {
+        AlertDialog.Builder(this)
+            .setTitle("Open HTML file")
+            .setItems(arrayOf("System picker", "File picker app")) { _, which ->
+                if (which == 0) pickHtmlWithSystemPicker() else pickHtmlWithAppPicker()
+            }
+            .setNegativeButton("Cancel", null)
+            .showT()
+    }
+
+    private fun pickHtmlWithSystemPicker() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         try { startActivityForResult(i, REQ_HTML) } catch (e: Exception) { toast("No file picker found") }
+    }
+
+    /** Lets another app (for example Zenith or another file manager) act as the HTML file picker. */
+    private fun pickHtmlWithAppPicker() {
+        val i = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivityForResult(Intent.createChooser(i, "Open HTML file"), REQ_HTML)
+        } catch (e: Exception) {
+            toast("No file picker app found")
+        }
     }
 
     /** Copies the chosen file into the app's private games folder and opens it from there (so it survives restarts). */
@@ -268,7 +292,8 @@ class MainActivity : Activity() {
             name = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
             if (!name.lowercase().let { it.endsWith(".html") || it.endsWith(".htm") }) name += ".html"
             val f = File(gamesDir(), name)
-            val inp = contentResolver.openInputStream(uri)
+            val inp = if (uri.scheme == "file") uri.path?.let { FileInputStream(it) }
+                else contentResolver.openInputStream(uri)
             if (inp == null) { toast("Couldn't read the file"); return }
             inp.use { src -> FileOutputStream(f).use { out -> src.copyTo(out) } }
             val url = Uri.fromFile(f).toString()
@@ -2865,6 +2890,7 @@ class MainActivity : Activity() {
         }
         if (requestCode == REQ_HTML) {
             val picked = data?.data
+                ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             if (resultCode == RESULT_OK && picked != null) openLocalHtml(picked)
             return
         }
