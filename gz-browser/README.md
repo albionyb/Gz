@@ -12,6 +12,7 @@ A lightweight Android browser made for playing Granblue Fantasy. It is built on 
 - Desktop-site mode per site, page width slider, text mode and optional pinch zoom
 - History, file upload support, and a download list (progress, cancel, retry, open, share, delete)
 - Clear cache, clear one site's data, or clear everything
+- Open local HTML files with the system picker or a pinned file-picker app (Settings > Downloads & storage > HTML file picker)
 - **Profiles:** (Main can be renamed and recolored too, and every tab card shows its profile badge) separate logins and site data (for example a second game account). Long-press + in the tab list to open a tab in a profile, tie a bookmark or shortcut to one, or reopen a page in another profile. Needs a recent Android System WebView
 - **Gestures** (off by default): edge swipes, address bar and bottom bar swipes, two and three finger swipes. Every gesture can be mapped to an action, and gestures can be switched off per site
 - Find in page

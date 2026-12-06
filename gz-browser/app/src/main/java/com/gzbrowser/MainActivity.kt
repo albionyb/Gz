@@ -5,11 +5,13 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -253,10 +255,88 @@ class MainActivity : Activity() {
     }
 
     fun pickHtmlFile() {
+        when (prefs.getInt("html_picker_mode", 0)) {
+            1 -> pickHtmlWithSystemPicker()
+            2 -> pickHtmlWithAppPicker()
+            else -> AlertDialog.Builder(this)
+                .setTitle("Open HTML file")
+                .setItems(arrayOf("System picker", "File picker app")) { _, which ->
+                    if (which == 0) pickHtmlWithSystemPicker() else pickHtmlWithAppPicker()
+                }
+                .setNegativeButton("Cancel", null)
+                .showT()
+        }
+    }
+
+    fun htmlPickerLabel(): String {
+        val app = prefs.getString("html_picker_app_label", "").orEmpty()
+        return when (prefs.getInt("html_picker_mode", 0)) {
+            1 -> "System picker"
+            2 -> if (app.isNotEmpty()) "File picker app: $app" else "File picker app"
+            else -> "Ask every time"
+        }
+    }
+
+    /** Settings: keep Ask, or make one picker the permanent HTML picker. */
+    fun chooseHtmlPicker() {
+        val names = arrayOf("Ask every time", "System picker", "File picker app")
         AlertDialog.Builder(this)
-            .setTitle("Open HTML file")
-            .setItems(arrayOf("System picker", "File picker app")) { _, which ->
-                if (which == 0) pickHtmlWithSystemPicker() else pickHtmlWithAppPicker()
+            .setTitle("HTML file picker")
+            .setSingleChoiceItems(names, prefs.getInt("html_picker_mode", 0).coerceIn(0, 2)) { dlg, which ->
+                dlg.dismiss()
+                prefs.edit().putInt("html_picker_mode", which).apply()
+                refreshSettings()
+                if (which == 2) chooseHtmlPickerApp()
+            }
+            .setNegativeButton("Cancel", null)
+            .showT()
+    }
+
+    /** Settings: optionally pin one picker app (for example Zenith) so Open HTML goes straight there. */
+    private fun chooseHtmlPickerApp() {
+        val apps = try {
+            packageManager.queryIntentActivities(
+                htmlAppPickerIntent(), PackageManager.MATCH_DEFAULT_ONLY
+            )
+        } catch (e: Exception) {
+            emptyList()
+        }.filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName + "/" + it.activityInfo.name }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        if (apps.isEmpty()) {
+            toast("No file picker app found")
+            return
+        }
+        val labels = listOf("Choose app each time") +
+            apps.map { it.loadLabel(packageManager).toString() }
+        val saved = prefs.getString("html_picker_app", "").orEmpty()
+        val checked = apps.indexOfFirst {
+            ComponentName(it.activityInfo.packageName, it.activityInfo.name)
+                .flattenToString() == saved
+        } + 1
+        AlertDialog.Builder(this)
+            .setTitle("File picker app")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dlg, which ->
+                dlg.dismiss()
+                if (which == 0) {
+                    prefs.edit()
+                        .remove("html_picker_app")
+                        .remove("html_picker_app_label")
+                        .apply()
+                } else {
+                    val info = apps[which - 1].activityInfo
+                    prefs.edit()
+                        .putString(
+                            "html_picker_app",
+                            ComponentName(info.packageName, info.name).flattenToString()
+                        )
+                        .putString(
+                            "html_picker_app_label",
+                            apps[which - 1].loadLabel(packageManager).toString()
+                        )
+                        .apply()
+                }
+                refreshSettings()
             }
             .setNegativeButton("Cancel", null)
             .showT()
@@ -267,14 +347,31 @@ class MainActivity : Activity() {
         try { startActivityForResult(i, REQ_HTML) } catch (e: Exception) { toast("No file picker found") }
     }
 
+    private fun htmlAppPickerIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
     /** Lets another app (for example Zenith or another file manager) act as the HTML file picker. */
     private fun pickHtmlWithAppPicker() {
-        val i = Intent(Intent.ACTION_GET_CONTENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val saved = prefs.getString("html_picker_app", "").orEmpty()
+        val component = ComponentName.unflattenFromString(saved)
+        if (component != null) {
+            try {
+                startActivityForResult(
+                    htmlAppPickerIntent().setComponent(component), REQ_HTML
+                )
+                return
+            } catch (e: Exception) {
+                prefs.edit()
+                    .remove("html_picker_app")
+                    .remove("html_picker_app_label")
+                    .apply()
+            }
+        }
         try {
-            startActivityForResult(Intent.createChooser(i, "Open HTML file"), REQ_HTML)
+            // No forced chooser: Android can open its default picker app directly.
+            startActivityForResult(htmlAppPickerIntent(), REQ_HTML)
         } catch (e: Exception) {
             toast("No file picker app found")
         }

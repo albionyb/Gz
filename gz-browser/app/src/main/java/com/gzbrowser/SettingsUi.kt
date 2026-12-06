@@ -258,7 +258,7 @@ internal fun MainActivity.settingsHub(list: LinearLayout) {
 
     header(list, "Your data")
     actionRow(list, "Bookmarks & backup", "Export or import a file") { goSettings("backup") }
-    actionRow(list, "Downloads & storage", "${downloads.items.size} download(s), clear cache and data") { goSettings("storage") }
+    actionRow(list, "Downloads & storage", "HTML picker, ${downloads.items.size} download(s), clear cache and data") { goSettings("storage") }
 }
 
 internal fun MainActivity.pageBrowsing(list: LinearLayout) {
@@ -421,6 +421,8 @@ internal fun MainActivity.pageBackup(list: LinearLayout) {
 }
 
 internal fun MainActivity.pageStorage(list: LinearLayout) {
+    header(list, "Local files")
+    actionRow(list, "HTML file picker", htmlPickerLabel()) { chooseHtmlPicker() }
     header(list, "Downloads")
     actionRow(list, "Downloads", "${downloads.items.size} file(s) in the list") { showDownloads() }
     header(list, "Clear data")
