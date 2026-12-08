@@ -31,7 +31,7 @@ A lightweight Android browser made for playing Granblue Fantasy. It is built on 
 - Notes and Drop tracker open as movable panels that stay open while you play. You can change their size and opacity, lock them in place, or switch back to a normal popup
 
 **Display and safety**
-- Auto-hide address bar, full screen mode and hide-all-bars mode
+- Auto-hide address bar, full screen mode and hide-all-bars mode. In full screen the thin top handle stays visible while the address bar auto-hides, then fades out at second 4 (for clean screen recordings); tapping the top edge still brings the address bar back
 - Orientation lock and keep-screen-on
 - "Press back twice to exit" guard to prevent accidental exits mid-battle
 - Six color themes, each editable color by color with a color wheel (Settings > Appearance), plus a custom accent color

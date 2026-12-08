@@ -339,7 +339,7 @@ internal fun MainActivity.pageScreen(list: LinearLayout) {
         }.showT()
     }
     header(list, "Full screen")
-    switchRow(list, "Full screen", "Hides the status and navigation bars", "fullscreen", false) {
+    switchRow(list, "Full screen", "Hides the status and navigation bars; the top handle fades out at second 4, tap the top edge to bring the address bar back", "fullscreen", false) {
         setFullscreen(it); refreshSettings()
     }
     switchRow(list, "Hide all bars in full screen", "Bottom bar and bubbles too; the edge drawer handle stays", "fs_hide_all", false) {

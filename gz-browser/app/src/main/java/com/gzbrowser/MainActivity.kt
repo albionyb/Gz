@@ -194,6 +194,19 @@ class MainActivity : Activity() {
     private var lastFind = ""
     private var findTab: Tab? = null
     private val hideBarTask = Runnable { hideBar() }
+    // Full screen only: the thin top handle stays visible while the address bar
+    // auto-hides, then fades out at second 4 (address bar hides at second 3 by
+    // default), so a screen recording stays clean. Its tap area stays, so
+    // tapping the top edge still brings the address bar back.
+    private var topStripFaded = false
+    private var topStripFadeScheduled = false
+    private val hideTopStripTask = Runnable {
+        topStripFadeScheduled = false
+        if (fullscreen() && autoHide() && !barShown) {
+            topStripFaded = true
+            updateChrome()
+        }
+    }
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -987,6 +1000,19 @@ class MainActivity : Activity() {
         val barVisible = if (autoHide()) barShown else true
         urlBar.visibility = if (barVisible) View.VISIBLE else View.GONE
         strip.visibility = if (!barVisible) View.VISIBLE else View.GONE
+        if (barVisible || !fs) {
+            // Leaving full screen or bringing the bar back resets the top handle.
+            handler.removeCallbacks(hideTopStripTask)
+            topStripFadeScheduled = false
+            topStripFaded = false
+        } else if (!topStripFaded && !topStripFadeScheduled) {
+            topStripFadeScheduled = true
+            // Address bar hid after hide_delay seconds; fade the handle at
+            // second 4 overall, keeping at least 1 s of handle visibility.
+            val fadeDelayMs = (4 - prefs.getInt("hide_delay", 3)).coerceAtLeast(1) * 1000L
+            handler.postDelayed(hideTopStripTask, fadeDelayMs)
+        }
+        strip.alpha = if (topStripFaded && fs && !barVisible) 0f else 1f
         bottomBar.visibility = if (hideAll) View.GONE else View.VISIBLE
         bubbleScroll.visibility = if (hideAll || !prefs.getBoolean("bubble_show", true)) View.GONE else View.VISIBLE
         fsButton.visibility = when (drawerMode()) {
