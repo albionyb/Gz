@@ -254,17 +254,44 @@ class MainActivity : Activity() {
 
     // ---------- Local HTML files ----------
 
-    private fun gamesDir(): File = File(filesDir, "games").apply { mkdirs() }
+    fun gamesDir(): File = File(filesDir, "games").apply { mkdirs() }
 
-    /** Address-bar text: a local page shows just its file name. */
-    private fun displayUrl(url: String): String = if (url.startsWith("file:")) url.substringAfterLast('/') else url
+    /** Address-bar text: a local page is labelled as one, so it can't pose as a website. */
+    private fun displayUrl(url: String): String =
+        if (url.startsWith("file:")) "Local file: " + url.substringAfterLast('/') else url
 
     /** Another app (file manager) asked Gz Browser to open an .html file. */
     private fun handleViewIntent(i: Intent?) {
         val uri = i?.data ?: return
         if (i.action != Intent.ACTION_VIEW) return
         setIntent(Intent(Intent.ACTION_MAIN))   // so a later restore doesn't open it again
-        openLocalHtml(uri)
+        if (uri.scheme !in setOf("content", "file")) return
+        // Any installed app can send this intent, so never open the file
+        // silently: the user confirms the exact file first.
+        AlertDialog.Builder(this)
+            .setTitle("Open local HTML file?")
+            .setMessage(
+                "${localHtmlName(uri)}\n\n" +
+                    "It runs as a local page with no network access. " +
+                    "Only open files you trust — a local page can imitate a login screen."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open") { _, _ -> openLocalHtml(uri) }
+            .showT()
+    }
+
+    private fun localHtmlName(uri: Uri): String {
+        var name = "page.html"
+        try {
+            if (uri.scheme == "content") {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0)?.let { n -> name = n }
+                }
+            } else uri.lastPathSegment?.let { name = it.substringAfterLast('/') }
+        } catch (e: Exception) { }
+        name = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        if (!name.lowercase().let { it.endsWith(".html") || it.endsWith(".htm") }) name += ".html"
+        return name
     }
 
     fun pickHtmlFile() {
@@ -393,28 +420,45 @@ class MainActivity : Activity() {
     /** Copies the chosen file into the app's private games folder and opens it from there (so it survives restarts). */
     private fun openLocalHtml(uri: Uri) {
         try {
-            var name = "page.html"
-            if (uri.scheme == "content") {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0)?.let { n -> name = n }
-                }
-            } else uri.lastPathSegment?.let { name = it.substringAfterLast('/') }
-            name = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-            if (!name.lowercase().let { it.endsWith(".html") || it.endsWith(".htm") }) name += ".html"
+            if (uri.scheme !in setOf("content", "file")) { toast("Couldn't open that file"); return }
+            val name = localHtmlName(uri)
             val f = File(gamesDir(), name)
+            // Copy to a temp file first: a failed or oversized copy must
+            // not destroy a same-named game already in the folder.
+            val tmp = File(gamesDir(), "$name.part")
             val inp = if (uri.scheme == "file") uri.path?.let { FileInputStream(it) }
                 else contentResolver.openInputStream(uri)
             if (inp == null) { toast("Couldn't read the file"); return }
-            inp.use { src -> FileOutputStream(f).use { out -> src.copyTo(out) } }
+            // Cap the copy: a hostile file must not fill the phone's storage.
+            val maxBytes = 20L * 1024 * 1024
+            var total = 0L
+            var tooBig = false
+            inp.use { src ->
+                FileOutputStream(tmp).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = src.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) { tooBig = true; break }
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            if (tooBig) { tmp.delete(); toast("File is larger than 20 MB"); return }
+            if (f.exists()) f.delete()
+            if (!tmp.renameTo(f)) { tmp.delete(); toast("Couldn't open the file"); return }
             val url = Uri.fromFile(f).toString()
             val existing = tabs.firstOrNull { it.url == url }
             if (existing != null) {
                 existing.pending = null
                 if (existing.isHome) setHome(existing, false)
                 switchTo(existing)
+                existing.web.settings.blockNetworkLoads = true
                 existing.web.loadUrl(url)   // the file may have been updated
             } else openTab(url)
-            if (!fullscreen()) setFullscreen(true)
+            // No auto-fullscreen: the address bar stays visible so the
+            // "Local file:" label can be seen.
         } catch (e: Exception) {
             toast("Couldn't open the file: ${e.message}")
         }
@@ -525,7 +569,26 @@ class MainActivity : Activity() {
     fun visibleUrl(): String? =
         current?.takeIf { !it.isHome && it.url.startsWith("http") }?.url
 
-    private fun openTab(url: String, show: Boolean = true, lazy: Boolean = false, profile: String = ""): Tab {
+    /** Loads [raw] into [tab] only if UrlGate allows it. Returns false when blocked. */
+    private fun loadInTab(tab: Tab, raw: String?): Boolean {
+        val url = UrlGate.sanitize(raw, gamesDir())
+        if (url == null) { toast("Blocked: that link type isn't allowed"); return false }
+        if (url == HOME_PAGE) { setHome(tab, true); return true }
+        tab.pending = null
+        if (tab.isHome) setHome(tab, false)
+        tab.web.settings.blockNetworkLoads = url.startsWith("file:")
+        tab.web.loadUrl(url)
+        return true
+    }
+
+    private fun openTab(rawUrl: String, show: Boolean = true, lazy: Boolean = false, profile: String = ""): Tab {
+        // Every entry point (bookmark, shortcut, context menu, session
+        // restore, home URL) passes the same gate; a blocked URL opens the
+        // home screen instead of reaching loadUrl.
+        val url = UrlGate.sanitize(rawUrl, gamesDir()) ?: run {
+            toast("Blocked: that link type isn't allowed")
+            HOME_PAGE
+        }
         val isHomeTab = url == HOME_PAGE
         var prof = profile
         val web: WebView = newWebView(prof) ?: run {
@@ -541,6 +604,7 @@ class MainActivity : Activity() {
         setSiteMode(tab, !isHomeTab && desktopHosts().contains(hostOf(url)))
         attachClients(tab)
         tabs.add(tab)
+        web.settings.blockNetworkLoads = url.startsWith("file:")
         if (!isHomeTab) { if (lazy) tab.pending = url else web.loadUrl(url) }
         if (show) switchTo(tab)
         updateTabCount()
@@ -554,6 +618,12 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 if (url == null) return
                 tab.url = url
+                // Local page: no network at the engine level (covers
+                // WebSocket, which shouldInterceptRequest never sees).
+                // about:/blob: keep the previous setting, so a local page
+                // cannot shed the block by navigating to one of those.
+                if (url.startsWith("file:")) view?.settings?.blockNetworkLoads = true
+                else if (url.startsWith("http")) view?.settings?.blockNetworkLoads = false
                 tab.favicon = null
                 if (applySiteMode(tab, url)) { view?.post { view.reload() }; return }
                 if (!url.startsWith("file:")) history.add(url)
@@ -587,6 +657,14 @@ class MainActivity : Activity() {
                 val u = request?.url ?: return false
                 when (u.scheme) {
                     "http", "https" -> {
+                        // A local page may only leave for the web on a tap,
+                        // never by script redirect.
+                        if (tab.url.startsWith("file:") && !request.hasGesture()) {
+                            toastBlocked("Local page blocked from opening a website")
+                            return true
+                        }
+                        // A tapped link out of a local page may use the network again.
+                        if (tab.url.startsWith("file:")) view?.settings?.blockNetworkLoads = false
                         // Plain http is not allowed: upgrade page navigations (and redirects) to https.
                         if (u.scheme == "http" && request.isForMainFrame) {
                             val secure = u.buildUpon().scheme("https").build().toString()
@@ -601,11 +679,20 @@ class MainActivity : Activity() {
                         }
                         return false
                     }
-                    "about", "data", "blob", "javascript" -> return false
+                    // data:/javascript: main-frame navigations are a classic
+                    // login-page spoof; blob: stays (page-generated content).
+                    "about", "blob" -> return false
+                    "data", "javascript" -> {
+                        toast("Blocked: that link type isn't allowed")
+                        return true
+                    }
                     "file" -> {
                         // Only pages saved in the games folder may open; a website can't reach any other file on the phone.
                         val p = try { File(u.path ?: "").canonicalPath } catch (e: Exception) { "" }
-                        if (p.startsWith(gamesDir().canonicalPath + File.separator)) return false
+                        if (p.startsWith(gamesDir().canonicalPath + File.separator)) {
+                            view?.settings?.blockNetworkLoads = true
+                            return false
+                        }
                         toast("Blocked: that local file isn't in Gz's games folder")
                         return true
                     }
@@ -619,6 +706,17 @@ class MainActivity : Activity() {
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 if (request == null || request.isForMainFrame) return null
+                // A local page gets no network at all, and may only read
+                // subresources from inside the games folder.
+                if (tab.url.startsWith("file:")) {
+                    // Embedded data:/blob: assets are fine; anything that
+                    // would touch the network or another file is not.
+                    val ok = request.url.scheme in setOf("data", "blob") ||
+                        UrlGate.sanitize(request.url.toString(), gamesDir())
+                            ?.startsWith("file:") == true
+                    return if (ok) null
+                    else WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
                 val pageHost = hostOf(tab.url)
                 if (!blockingOn(pageHost)) return null
                 if (AdBlock.isBlocked(request.url.host, pageHost))
@@ -648,7 +746,7 @@ class MainActivity : Activity() {
                 fun handle(u: String?): Boolean {
                     if (closed || u == null || !u.startsWith("http")) return false
                     if (filtering && AdBlock.isBlocked(hostOf(u), pageHost)) toastBlocked("Popup blocked")
-                    else tab.web.post { tab.web.loadUrl(u) }
+                    else tab.web.post { loadInTab(tab, u) }
                     tmp.post { close() }
                     return true
                 }
@@ -735,7 +833,10 @@ class MainActivity : Activity() {
     private fun ensureLoaded(tab: Tab) {
         val u = tab.pending ?: return
         tab.pending = null
-        tab.web.loadUrl(u)
+        UrlGate.sanitize(u, gamesDir())?.let {
+            tab.web.settings.blockNetworkLoads = it.startsWith("file:")
+            tab.web.loadUrl(it)
+        }
     }
 
     /** Shows/hides the home overlay and syncs the address bar for [tab] (if it is the current tab). */
@@ -792,16 +893,22 @@ class MainActivity : Activity() {
     fun load(input: String) {
         val q = input.trim()
         if (q.isEmpty()) return
+        // An explicit non-web scheme (file:, javascript:, data:, intent:...)
+        // is never a search query and never loads from the address bar.
+        val scheme = Regex("^([A-Za-z][A-Za-z0-9+-]*):").find(q)?.groupValues?.get(1)?.lowercase()
+        val looksLikeHostPort = q.substringAfter(':', "").firstOrNull()?.isDigit() == true
+        if (scheme != null && scheme !in setOf("http", "https") && !looksLikeHostPort) {
+            toast("Blocked: that link type isn't allowed")
+            return
+        }
         val url = when {
-            q.startsWith("http://") -> "https://" + q.removePrefix("http://")
-            q.startsWith("https://") -> q
+            q.startsWith("http://", true) -> "https://" + q.substring(7)
+            q.startsWith("https://", true) -> q
             q.contains(" ") || !q.contains(".") -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(q, "UTF-8")
             else -> "https://$q"
         }
         val t = current ?: return
-        t.pending = null
-        if (t.isHome) setHome(t, false)
-        t.web.loadUrl(url)
+        loadInTab(t, url)
     }
 
     // ---------- UI ----------
@@ -1306,7 +1413,7 @@ class MainActivity : Activity() {
 
     // ---------- Tool bubbles (a bubble whose url is "tool:<key>") ----------
 
-    private val TOOLS = listOf(
+    val TOOLS = listOf(
         "notes" to "Notes", "drops" to "Drop tracker", "spark" to "Spark calculator", "exit" to "Exit app",
         "reload" to "Reload", "screenshot" to "Screenshot", "fullscreen" to "Full screen", "find" to "Find in page",
         "desktop" to "Desktop site", "new_tab" to "New tab", "close_tab" to "Close tab",
@@ -2237,7 +2344,7 @@ class MainActivity : Activity() {
         }
         if (!link.isNullOrEmpty()) {
             labels += "Open link in new tab"; acts += { openTab(link, profile = tab.profile) }
-            labels += "Open link here"; acts += { tab.web.loadUrl(link) }
+            labels += "Open link here"; acts += { loadInTab(tab, link) }
             labels += "Copy link"; acts += { copyText(link) }
         }
         if (labels.isEmpty()) return
@@ -2295,15 +2402,54 @@ class MainActivity : Activity() {
         runOnUiThread { downloads.add(item); dlChanged() }
     }
 
+    /** Origin only ("https://host/"): a full page URL can carry tokens in its query. */
+    private fun originOf(url: String): String? = try {
+        val u = URL(url)
+        if (u.protocol != "https") null
+        else "https://${u.host}" + (if (u.port > 0) ":${u.port}" else "") + "/"
+    } catch (e: Exception) { null }
+
+    /**
+     * Opens an https URL following redirects by hand. Automatic redirect
+     * handling would resend the Cookie/Referer headers wherever the server
+     * points; here they are dropped the moment the host changes, and a
+     * downgrade to http is refused.
+     */
+    private fun openHttps(startUrl: String, ua: String, cookie: String?, referer: String): HttpURLConnection {
+        var url = if (startUrl.startsWith("http://", true)) "https://" + startUrl.substring(7) else startUrl
+        if (!url.startsWith("https://", true)) throw IOException("Only https downloads are allowed")
+        val firstHost = URL(url).host
+        var sendCookie = cookie
+        var sendReferer = originOf(referer)
+        repeat(6) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", ua)
+            sendCookie?.let { c.setRequestProperty("Cookie", it) }
+            sendReferer?.let { c.setRequestProperty("Referer", it) }
+            c.connectTimeout = 15000; c.readTimeout = 60000
+            val code = c.responseCode
+            if (code in intArrayOf(301, 302, 303, 307, 308)) {
+                val loc = c.getHeaderField("Location") ?: throw IOException("Redirect without a target")
+                val next = URL(URL(url), loc)
+                if (next.protocol != "https") throw IOException("Blocked an insecure redirect")
+                if (next.host != firstHost) { sendCookie = null; sendReferer = null }
+                c.disconnect()
+                url = next.toString()
+            } else {
+                if (code >= 400) throw IOException("HTTP $code")
+                return c
+            }
+        }
+        throw IOException("Too many redirects")
+    }
+
     private fun saveImage(url: String, referer: String) {
         if (!url.startsWith("http")) { toast("Can't save this image type"); return }
         toast("Saving…")
         Thread {
             try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) Mobile")
-                if (referer.startsWith("http")) c.setRequestProperty("Referer", referer)
-                c.connectTimeout = 15000; c.readTimeout = 30000
+                val c = openHttps(url, "Mozilla/5.0 (Linux; Android 13) Mobile", null, referer)
                 val mime = (c.contentType ?: "image/jpeg").substringBefore(';').trim().ifEmpty { "image/jpeg" }
                 var name = cleanName(URLDecoder.decode(url.substringBefore('?').substringAfterLast('/'), "UTF-8"))
                 if (!name.contains('.')) name += "." + (mime.substringAfter('/', "jpg").replace("jpeg", "jpg"))
@@ -2319,8 +2465,17 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, referer: String, profile: String) =
-        startDownload(url, ua, cd, mime, referer, null, profile)
+    /** A page asked for a download: confirm first, sites must not drop files silently. */
+    private fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, referer: String, profile: String) {
+        if (!url.startsWith("http")) { toast("Can't download this kind of link"); return }
+        val name = cleanName(URLUtil.guessFileName(url, cd, mime))
+        AlertDialog.Builder(this)
+            .setTitle("Download file?")
+            .setMessage("$name\nFrom ${hostOf(url).ifEmpty { "this site" }}")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Download") { _, _ -> startDownload(url, ua, cd, mime, referer, null, profile) }
+            .showT()
+    }
 
     private fun startDownload(url: String, ua: String?, cd: String?, mime: String?, referer: String, retry: DlItem?, profile: String = "") {
         if (!url.startsWith("http")) { toast("Can't download this kind of link"); return }
@@ -2339,13 +2494,7 @@ class MainActivity : Activity() {
         Thread {
             var lastUi = 0L
             try {
-                val c = URL(item.url).openConnection() as HttpURLConnection
-                c.setRequestProperty("User-Agent", ua ?: mobileUa)
-                cookie?.let { c.setRequestProperty("Cookie", it) }
-                if (item.referer.startsWith("http")) c.setRequestProperty("Referer", item.referer)
-                c.connectTimeout = 15000; c.readTimeout = 60000
-                val code = c.responseCode
-                if (code >= 400) throw IOException("HTTP $code")
+                val c = openHttps(item.url, ua ?: mobileUa, cookie, item.referer)
                 val type = (c.contentType ?: mime ?: "application/octet-stream")
                     .substringBefore(';').trim().ifEmpty { "application/octet-stream" }
                 val name = if (retry != null) item.name else cleanName(URLUtil.guessFileName(item.url, cd, type))
@@ -3024,8 +3173,21 @@ class MainActivity : Activity() {
                 contentResolver.openOutputStream(uri)?.use { it.write(store.toJson().toByteArray()) }
                 toast("Bookmarks exported")
             } else if (requestCode == REQ_IMPORT) {
-                val s = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }.orEmpty()
-                importBookmarks(s)
+                // Cap the read: a bookmarks file is small, anything huge is hostile or wrong.
+                val maxBytes = 1024 * 1024
+                val bytes = contentResolver.openInputStream(uri)?.use { inp ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        if (out.size() + n > maxBytes) return@use null
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                if (bytes == null) toast("That file is too large to be a bookmarks backup")
+                else importBookmarks(String(bytes))
             }
         } catch (e: Exception) {
             toast("Failed: ${e.message}")

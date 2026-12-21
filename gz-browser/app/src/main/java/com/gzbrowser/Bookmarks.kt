@@ -25,13 +25,23 @@ class BookmarkStore(private val prefs: SharedPreferences) {
     }
 
     fun parse(s: String): List<Bookmark>? = try {
-        parseArray(JSONArray(s))
+        // Bounded recursion: an import file must not be able to nest or
+        // repeat its way into a stack overflow / OOM.
+        val budget = intArrayOf(1000)
+        parseArray(JSONArray(s), 0, budget)
     } catch (e: Exception) { null }
 
-    private fun parseArray(arr: JSONArray): List<Bookmark> = (0 until arr.length()).map {
-        val o = arr.getJSONObject(it)
-        val kids = if (o.has("children")) parseArray(o.getJSONArray("children")).toMutableList() else null
-        Bookmark(o.getString("label"), o.optString("url", ""), o.getInt("color"), kids, o.optString("icon", ""), o.optString("p", ""))
+    private fun parseArray(arr: JSONArray, depth: Int, budget: IntArray): List<Bookmark> {
+        require(depth <= 4) { "bookmarks nested too deep" }
+        return (0 until arr.length()).map {
+            require(--budget[0] >= 0) { "too many bookmarks" }
+            val o = arr.getJSONObject(it)
+            val kids = if (o.has("children")) parseArray(o.getJSONArray("children"), depth + 1, budget).toMutableList() else null
+            Bookmark(
+                o.getString("label").take(64), o.optString("url", "").take(4096),
+                o.getInt("color"), kids, o.optString("icon", "").take(64), o.optString("p", "").take(64)
+            )
+        }
     }
 
     fun toJson(): String = toArray(items).toString()

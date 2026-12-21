@@ -539,10 +539,31 @@ internal fun MainActivity.widthDialog() {
 }
 
 internal fun MainActivity.importBookmarks(s: String) {
-    val list = store.parse(s)
-    if (list == null) toast("That isn't an exported bookmarks file")
-    else {
-        store.items.clear(); store.items.addAll(list); store.save(); refreshBubbles()
-        toast("Imported ${list.size} bookmarks")
+    val parsed = store.parse(s)
+    if (parsed == null) { toast("That isn't an exported bookmarks file"); return }
+    // Drop anything that could not be opened safely anyway (file:, data:,
+    // javascript:, unknown tool: keys) instead of storing it for later.
+    var dropped = 0
+    fun clean(list: List<Bookmark>): List<Bookmark> = list.mapNotNull { b ->
+        when {
+            b.isFolder -> b.copy(children = clean(b.children.orEmpty()).toMutableList())
+            b.url.startsWith("tool:") ->
+                if (TOOLS.any { it.first == b.url.removePrefix("tool:") }) b
+                else { dropped++; null }
+            else -> UrlGate.sanitize(b.url, gamesDir())?.let { b.copy(url = it) }
+                ?: run { dropped++; null }
+        }
     }
+    val list = clean(parsed)
+    fun count(l: List<Bookmark>): Int = l.sumOf { 1 + count(it.children.orEmpty()) }
+    val note = if (dropped > 0) "\n$dropped unsafe link(s) will be skipped." else ""
+    AlertDialog.Builder(this)
+        .setTitle("Replace bookmarks?")
+        .setMessage("Import ${count(list)} bookmark(s) and replace your current ones?$note")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Import") { _, _ ->
+            store.items.clear(); store.items.addAll(list); store.save(); refreshBubbles()
+            toast("Imported ${count(list)} bookmarks")
+        }
+        .showT()
 }
