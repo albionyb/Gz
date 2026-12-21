@@ -679,11 +679,17 @@ class MainActivity : Activity() {
                         }
                         return false
                     }
-                    // data:/javascript: main-frame navigations are a classic
-                    // login-page spoof; blob: stays (page-generated content).
-                    "about", "blob" -> return false
-                    "data", "javascript" -> {
-                        toast("Blocked: that link type isn't allowed")
+                    // data: main-frame navigation is a classic login-page
+                    // spoof, so it stays blocked. javascript: links are
+                    // different: they come from the page itself (GBF buttons
+                    // use javascript:void(0) hrefs with a click handler), and
+                    // page script already runs with that origin's privileges,
+                    // so allowing them grants nothing new. The dangerous
+                    // direction, a bookmark/import/address-bar javascript:
+                    // URL injected into a page, is blocked by UrlGate.
+                    "about", "blob", "javascript" -> return false
+                    "data" -> {
+                        toastBlocked("Blocked: that link type isn't allowed")
                         return true
                     }
                     "file" -> {
@@ -897,7 +903,7 @@ class MainActivity : Activity() {
         // is never a search query and never loads from the address bar.
         val scheme = Regex("^([A-Za-z][A-Za-z0-9+-]*):").find(q)?.groupValues?.get(1)?.lowercase()
         val looksLikeHostPort = q.substringAfter(':', "").firstOrNull()?.isDigit() == true
-        if (scheme != null && scheme !in setOf("http", "https") && !looksLikeHostPort) {
+        if (scheme != null && scheme !in setOf("http", "https") && !looksLikeHostPort && !q.contains(" ")) {
             toast("Blocked: that link type isn't allowed")
             return
         }
@@ -2339,12 +2345,16 @@ class MainActivity : Activity() {
         val acts = mutableListOf<() -> Unit>()
         if (!src.isNullOrEmpty()) {
             labels += "Save image"; acts += { saveImage(src, tab.url) }
-            labels += "Open image in new tab"; acts += { openTab(src, profile = tab.profile) }
+            if (UrlGate.sanitize(src, gamesDir()) != null) {
+                labels += "Open image in new tab"; acts += { openTab(src, profile = tab.profile) }
+            }
             labels += "Copy image link"; acts += { copyText(src) }
         }
         if (!link.isNullOrEmpty()) {
-            labels += "Open link in new tab"; acts += { openTab(link, profile = tab.profile) }
-            labels += "Open link here"; acts += { loadInTab(tab, link) }
+            if (UrlGate.sanitize(link, gamesDir()) != null) {
+                labels += "Open link in new tab"; acts += { openTab(link, profile = tab.profile) }
+                labels += "Open link here"; acts += { loadInTab(tab, link) }
+            }
             labels += "Copy link"; acts += { copyText(link) }
         }
         if (labels.isEmpty()) return
