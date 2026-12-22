@@ -689,7 +689,17 @@ class MainActivity : Activity() {
                     // URL injected into a page, is blocked by UrlGate.
                     "about", "blob", "javascript" -> return false
                     "data" -> {
-                        toastBlocked("Blocked: that link type isn't allowed")
+                        // Embedded data: frames are ordinary page
+                        // content; only a main-frame data: page is
+                        // the spoof risk. Block that, but toast only
+                        // when the user tapped it: games and their
+                        // ads try data: navigations on their own
+                        // (GBF quest results), and a toast for a
+                        // block the user never asked for is noise.
+                        if (!request.isForMainFrame) return false
+                        if (request.hasGesture()) {
+                            toastBlocked("Blocked: that link type isn't allowed")
+                        }
                         return true
                     }
                     "file" -> {
