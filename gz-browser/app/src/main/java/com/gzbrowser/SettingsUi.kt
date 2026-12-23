@@ -412,11 +412,11 @@ internal fun MainActivity.pageBackup(list: LinearLayout) {
             addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
             putExtra(Intent.EXTRA_TITLE, "gz-bookmarks.json")
         }
-        startActivityForResult(i, REQ_EXPORT)
+        try { startActivityForResult(i, REQ_EXPORT) } catch (e: Exception) { toast("No file app found") }
     }
     actionRow(list, "Import from file", "Replaces your current bookmarks") {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
-        startActivityForResult(i, REQ_IMPORT)
+        try { startActivityForResult(i, REQ_IMPORT) } catch (e: Exception) { toast("No file app found") }
     }
 }
 
@@ -439,8 +439,8 @@ internal fun MainActivity.pageStorage(list: LinearLayout) {
             clearSite(ch, cp)
         }
     }
-    actionRow(list, "Clear everything", "Cookies, logins, cache and site data for all sites and profiles") {
-        confirm("Clear ALL browsing data? You will be logged out everywhere.") {
+    actionRow(list, "Clear everything", "Cookies, logins, cache, site data, history, thumbnails and favicons") {
+        confirm("Clear ALL browsing data? You will be logged out everywhere. Open tabs, bookmarks, shortcuts and downloads stay.") {
             clearAll()
         }
     }
@@ -488,6 +488,7 @@ internal fun MainActivity.clearAll() {
     }
     WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword()
     tabs.forEach { it.web.clearCache(true) }
+    clearBrowsingTraces()
     toast("Cleared")
 }
 
@@ -503,9 +504,18 @@ internal fun MainActivity.chooseHome() {
                 AlertDialog.Builder(this).setTitle("Custom home page").setView(et)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Save") { _, _ ->
-                        var u = et.text.toString().trim()
-                        if (u.isNotEmpty() && !u.startsWith("http")) u = "https://$u"
-                        prefs.edit().putInt("home_mode", if (u.isEmpty()) 0 else 2).putString("home_url", u).apply()
+                        val raw = et.text.toString().trim()
+                        if (raw.isEmpty()) {
+                            prefs.edit().putInt("home_mode", 0).putString("home_url", "").apply()
+                            refreshSettings()
+                            return@setPositiveButton
+                        }
+                        val u = UrlGate.sanitize(raw, gamesDir())
+                        if (u == null || u == UrlGate.HOME_PAGE) {
+                            toast("Blocked: that link type isn't allowed")
+                            return@setPositiveButton
+                        }
+                        prefs.edit().putInt("home_mode", 2).putString("home_url", u).apply()
                         refreshSettings()
                     }.showT()
             } else {

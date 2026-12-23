@@ -83,6 +83,7 @@ class Tab(val web: WebView) {
     var url = ""
     var title = ""
     var isHome = false
+    var isLocalFile = false   // local page: network stays off until a tapped main-frame link leaves for the web
     var desktop = false
     var profile = ""                   // "" = Main; otherwise the id of the profile this tab lives in
     var group = ""                     // id of the TabGroup this tab sits in; "" = not grouped
@@ -273,7 +274,10 @@ class MainActivity : Activity() {
             .setMessage(
                 "${localHtmlName(uri)}\n\n" +
                     "It runs as a local page with no network access. " +
-                    "Only open files you trust — a local page can imitate a login screen."
+                    "Only open files you trust — a local page can imitate a login screen." +
+                    (if (File(gamesDir(), localHtmlName(uri)).exists())
+                        "\n\nA saved local file with this name already exists and will be replaced."
+                    else "")
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Open") { _, _ -> openLocalHtml(uri) }
@@ -454,7 +458,7 @@ class MainActivity : Activity() {
                 existing.pending = null
                 if (existing.isHome) setHome(existing, false)
                 switchTo(existing)
-                existing.web.settings.blockNetworkLoads = true
+                setLocalMode(existing, true)
                 existing.web.loadUrl(url)   // the file may have been updated
             } else openTab(url)
             // No auto-fullscreen: the address bar stays visible so the
@@ -499,7 +503,7 @@ class MainActivity : Activity() {
         s.mediaPlaybackRequiresUserGesture = false
         s.javaScriptCanOpenWindowsAutomatically = true   // popups reach onCreateWindow, which blocks ad ones
         s.setSupportMultipleWindows(true)                // window.open / target=_blank are loaded in the same tab
-        s.allowFileAccess = true   // only for pages in the app's own games folder: shouldOverrideUrlLoading blocks every other file: address
+        s.allowFileAccess = false   // turned on only while a local games-folder page is showing (setLocalMode)
         s.allowContentAccess = false
         s.useWideViewPort = true
         s.displayZoomControls = false
@@ -569,6 +573,13 @@ class MainActivity : Activity() {
     fun visibleUrl(): String? =
         current?.takeIf { !it.isHome && it.url.startsWith("http") }?.url
 
+    /** Local pages get no network and are the only pages allowed file access. */
+    private fun setLocalMode(tab: Tab, local: Boolean) {
+        tab.isLocalFile = local
+        tab.web.settings.blockNetworkLoads = local
+        tab.web.settings.allowFileAccess = local
+    }
+
     /** Loads [raw] into [tab] only if UrlGate allows it. Returns false when blocked. */
     private fun loadInTab(tab: Tab, raw: String?): Boolean {
         val url = UrlGate.sanitize(raw, gamesDir())
@@ -576,7 +587,7 @@ class MainActivity : Activity() {
         if (url == HOME_PAGE) { setHome(tab, true); return true }
         tab.pending = null
         if (tab.isHome) setHome(tab, false)
-        tab.web.settings.blockNetworkLoads = url.startsWith("file:")
+        setLocalMode(tab, url.startsWith("file:"))
         tab.web.loadUrl(url)
         return true
     }
@@ -585,17 +596,20 @@ class MainActivity : Activity() {
         // Every entry point (bookmark, shortcut, context menu, session
         // restore, home URL) passes the same gate; a blocked URL opens the
         // home screen instead of reaching loadUrl.
-        val url = UrlGate.sanitize(rawUrl, gamesDir()) ?: run {
+        var url = UrlGate.sanitize(rawUrl, gamesDir()) ?: run {
             toast("Blocked: that link type isn't allowed")
             HOME_PAGE
         }
-        val isHomeTab = url == HOME_PAGE
         var prof = profile
         val web: WebView = newWebView(prof) ?: run {
-            toast("Profile \"${profiles.nameOf(prof)}\" isn't available, opened in ${profiles.mainName}")
+            // Fail closed: never load a profile-bound page in Main, where it
+            // would run with the primary login session.
+            toast("Profile \"${profiles.nameOf(prof)}\" isn't available, page not opened")
             prof = ""
+            url = HOME_PAGE
             newWebView("")!!
         }
+        val isHomeTab = url == HOME_PAGE
         configureWeb(web, prof)
         val tab = Tab(web)
         tab.profile = prof
@@ -604,7 +618,7 @@ class MainActivity : Activity() {
         setSiteMode(tab, !isHomeTab && desktopHosts().contains(hostOf(url)))
         attachClients(tab)
         tabs.add(tab)
-        web.settings.blockNetworkLoads = url.startsWith("file:")
+        setLocalMode(tab, !isHomeTab && url.startsWith("file:"))
         if (!isHomeTab) { if (lazy) tab.pending = url else web.loadUrl(url) }
         if (show) switchTo(tab)
         updateTabCount()
@@ -620,13 +634,13 @@ class MainActivity : Activity() {
                 tab.url = url
                 // Local page: no network at the engine level (covers
                 // WebSocket, which shouldInterceptRequest never sees).
-                // about:/blob: keep the previous setting, so a local page
-                // cannot shed the block by navigating to one of those.
-                if (url.startsWith("file:")) view?.settings?.blockNetworkLoads = true
-                else if (url.startsWith("http")) view?.settings?.blockNetworkLoads = false
+                // about:/blob: keep the local flag and the block, so a
+                // local page cannot shed either by navigating to one.
+                if (url.startsWith("file:")) setLocalMode(tab, true)
+                else if (url.startsWith("http")) setLocalMode(tab, false)
                 tab.favicon = null
                 if (applySiteMode(tab, url)) { view?.post { view.reload() }; return }
-                if (!url.startsWith("file:")) history.add(url)
+                if (url.startsWith("http")) history.add(url)
                 if (tab === current) {
                     if (!tab.isHome && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
                     if (url.startsWith("http")) prefs.edit().putString("last_url", url).apply()
@@ -657,24 +671,32 @@ class MainActivity : Activity() {
                 val u = request?.url ?: return false
                 when (u.scheme) {
                     "http", "https" -> {
-                        // A local page may only leave for the web on a tap,
-                        // never by script redirect.
-                        if (tab.url.startsWith("file:") && !request.hasGesture()) {
+                        // A local page may only leave for the web on a tap
+                        // on a main-frame link, never by script redirect
+                        // and never inside a subframe.
+                        if (tab.isLocalFile && !request.isForMainFrame) return true
+                        if (tab.isLocalFile && !request.hasGesture()) {
                             toastBlocked("Local page blocked from opening a website")
-                            return true
-                        }
-                        // A tapped link out of a local page may use the network again.
-                        if (tab.url.startsWith("file:")) view?.settings?.blockNetworkLoads = false
-                        // Plain http is not allowed: upgrade page navigations (and redirects) to https.
-                        if (u.scheme == "http" && request.isForMainFrame) {
-                            val secure = u.buildUpon().scheme("https").build().toString()
-                            view?.post { view.loadUrl(secure) }
                             return true
                         }
                         // Ad redirects: a link, script or server redirect that jumps to an ad/tracker domain.
                         val ph = hostOf(tab.url)
                         if (blockingOn(ph) && AdBlock.isBlocked(u.host, ph)) {
                             toastBlocked("Ad redirect blocked")
+                            return true
+                        }
+                        // Only now, once the tapped exit is allowed, may
+                        // the network come back. The local flag itself
+                        // clears in onPageStarted; onReceivedError puts
+                        // the block back if this navigation fails.
+                        if (tab.isLocalFile) {
+                            view?.settings?.blockNetworkLoads = false
+                            view?.settings?.allowFileAccess = false
+                        }
+                        // Plain http is not allowed: upgrade page navigations (and redirects) to https.
+                        if (u.scheme == "http" && request.isForMainFrame) {
+                            val secure = u.buildUpon().scheme("https").build().toString()
+                            view?.post { view.loadUrl(secure) }
                             return true
                         }
                         return false
@@ -706,7 +728,10 @@ class MainActivity : Activity() {
                         // Only pages saved in the games folder may open; a website can't reach any other file on the phone.
                         val p = try { File(u.path ?: "").canonicalPath } catch (e: Exception) { "" }
                         if (p.startsWith(gamesDir().canonicalPath + File.separator)) {
-                            view?.settings?.blockNetworkLoads = true
+                            // A web page may not pull a local file into a
+                            // subframe; a local page may frame its own files.
+                            if (!request.isForMainFrame && !tab.isLocalFile) return true
+                            if (request.isForMainFrame) setLocalMode(tab, true)
                             return false
                         }
                         toast("Blocked: that local file isn't in Gz's games folder")
@@ -724,7 +749,7 @@ class MainActivity : Activity() {
                 if (request == null || request.isForMainFrame) return null
                 // A local page gets no network at all, and may only read
                 // subresources from inside the games folder.
-                if (tab.url.startsWith("file:")) {
+                if (tab.isLocalFile) {
                     // Embedded data:/blob: assets are fine; anything that
                     // would touch the network or another file is not.
                     val ok = request.url.scheme in setOf("data", "blob") ||
@@ -733,11 +758,19 @@ class MainActivity : Activity() {
                     return if (ok) null
                     else WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
+                // A web page never reads local files or content providers.
+                if (request.url.scheme in setOf("file", "content"))
+                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 val pageHost = hostOf(tab.url)
                 if (!blockingOn(pageHost)) return null
                 if (AdBlock.isBlocked(request.url.host, pageHost))
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 return null
+            }
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                // A tapped exit from a local page that failed to load must
+                // not leave the local page with the network switched on.
+                if (request?.isForMainFrame == true && tab.isLocalFile) setLocalMode(tab, true)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -757,12 +790,26 @@ class MainActivity : Activity() {
                     return false
                 }
                 val tmp = newWebView(tab.profile) ?: return false
+                // The throwaway popup view gets no file/content access and
+                // no script; it only reports the URL it was aimed at.
+                tmp.settings.javaScriptEnabled = false
+                tmp.settings.allowFileAccess = false
+                tmp.settings.allowContentAccess = false
                 var closed = false
                 fun close() { if (!closed) { closed = true; try { tmp.stopLoading(); tmp.destroy() } catch (e: Exception) { } } }
                 fun handle(u: String?): Boolean {
-                    if (closed || u == null || !u.startsWith("http")) return false
-                    if (filtering && AdBlock.isBlocked(hostOf(u), pageHost)) toastBlocked("Popup blocked")
-                    else tab.web.post { loadInTab(tab, u) }
+                    if (closed) return true
+                    if (u == null || u == "about:blank") return false   // popup transport starts blank
+                    val clean = UrlGate.sanitize(u, gamesDir())
+                    if (clean == null || !clean.startsWith("https://")) {
+                        // Fail closed: a popup aimed at file:/data:/intent:
+                        // or a local page is blocked, not loaded in tmp.
+                        toastBlocked("Popup blocked")
+                        tmp.post { close() }
+                        return true
+                    }
+                    if (filtering && AdBlock.isBlocked(hostOf(clean), pageHost)) toastBlocked("Popup blocked")
+                    else tab.web.post { loadInTab(tab, clean) }
                     tmp.post { close() }
                     return true
                 }
@@ -850,7 +897,7 @@ class MainActivity : Activity() {
         val u = tab.pending ?: return
         tab.pending = null
         UrlGate.sanitize(u, gamesDir())?.let {
-            tab.web.settings.blockNetworkLoads = it.startsWith("file:")
+            setLocalMode(tab, it.startsWith("file:"))
             tab.web.loadUrl(it)
         }
     }
@@ -1598,7 +1645,11 @@ class MainActivity : Activity() {
                 val l = label.text.toString().trim().take(10).ifEmpty {
                     if (isTool) toolName(toolKey).take(10) else BmIcons.short(pickedIcon).ifEmpty { "?" }
                 }
-                val u = if (isTool) "tool:$toolKey" else fixedUrl ?: url.text.toString().trim()
+                val rawU = if (isTool) "tool:$toolKey" else fixedUrl ?: url.text.toString().trim()
+                val u = if (isTool || isFolder) rawU else UrlGate.sanitize(rawU, gamesDir()) ?: run {
+                    toast("Blocked: that link type isn't allowed")
+                    return@setPositiveButton
+                }
                 val c = pickedColor
                 val target: MutableList<Bookmark> =
                     if (isFolder || placeSpin.selectedItemPosition == 0) store.items
@@ -2371,8 +2422,11 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setItems(labels.toTypedArray()) { _, i -> acts[i]() }.showT()
     }
 
-    private fun cleanName(n: String): String =
-        n.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(100).ifEmpty { "file" }
+    private fun cleanName(n: String): String {
+        val cleaned = n.replace(Regex("[\\\\/:*?\"<>|\u0000-\u001F\u007F]"), "_")
+            .trim().trimStart('.').take(100)
+        return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "file" else cleaned
+    }
 
     /** Writes into Pictures/Gz (images) or Download/Gz (other files). Returns where it went. */
     private fun saveToStore(name: String, mime: String, image: Boolean, writer: (OutputStream) -> Unit): Saved {
@@ -2404,16 +2458,25 @@ class MainActivity : Activity() {
             "Gz"
         )
         dir.mkdirs()
-        val f = File(dir, name)
+        var f = File(dir, name)
+        if (f.exists()) {
+            val base = name.substringBeforeLast('.', name)
+            val ext = name.substringAfterLast('.', "")
+            var i = 1
+            while (f.exists()) {
+                f = File(dir, if (ext.isEmpty()) "$base ($i)" else "$base ($i).$ext")
+                i++
+            }
+        }
         try {
             FileOutputStream(f).use { writer(it) }
         } catch (e: Throwable) { f.delete(); throw e }
-        return Saved(dir.path, Uri.fromFile(f).toString())
+        return Saved(dir.path, Uri.fromFile(f).toString(), f.name)
     }
 
     /** Adds an already finished save (image / screenshot) to the download list. */
     private fun logSaved(name: String, mime: String, sv: Saved, url: String = "", referer: String = "") {
-        val item = DlItem(System.nanoTime(), name, url, referer, mime, -1, System.currentTimeMillis(), DlItem.DONE, sv.uri, sv.where, "")
+        val item = DlItem(System.nanoTime(), sv.name.ifEmpty { name }, url, referer, mime, -1, System.currentTimeMillis(), DlItem.DONE, sv.uri, sv.where, "")
         try {
             if (sv.uri.startsWith("content:")) contentResolver.query(Uri.parse(sv.uri), arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use {
                 if (it.moveToFirst()) item.size = it.getLong(0)
@@ -2450,14 +2513,15 @@ class MainActivity : Activity() {
             c.connectTimeout = 15000; c.readTimeout = 60000
             val code = c.responseCode
             if (code in intArrayOf(301, 302, 303, 307, 308)) {
-                val loc = c.getHeaderField("Location") ?: throw IOException("Redirect without a target")
+                val loc = c.getHeaderField("Location")
+                if (loc == null) { c.disconnect(); throw IOException("Redirect without a target") }
                 val next = URL(URL(url), loc)
-                if (next.protocol != "https") throw IOException("Blocked an insecure redirect")
-                if (next.host != firstHost) { sendCookie = null; sendReferer = null }
+                if (next.protocol != "https") { c.disconnect(); throw IOException("Blocked an insecure redirect") }
+                if (!next.host.equals(firstHost, ignoreCase = true)) { sendCookie = null; sendReferer = null }
                 c.disconnect()
                 url = next.toString()
             } else {
-                if (code >= 400) throw IOException("HTTP $code")
+                if (code >= 400) { c.disconnect(); throw IOException("HTTP $code") }
                 return c
             }
         }
@@ -2465,13 +2529,17 @@ class MainActivity : Activity() {
     }
 
     private fun saveImage(url: String, referer: String) {
-        if (!url.startsWith("http")) { toast("Can't save this image type"); return }
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) { toast("Can't save this image type"); return }
         toast("Saving…")
         Thread {
             try {
                 val c = openHttps(url, "Mozilla/5.0 (Linux; Android 13) Mobile", null, referer)
                 val mime = (c.contentType ?: "image/jpeg").substringBefore(';').trim().ifEmpty { "image/jpeg" }
-                var name = cleanName(URLDecoder.decode(url.substringBefore('?').substringAfterLast('/'), "UTF-8"))
+                val rawName = url.substringBefore('?').substringAfterLast('/')
+                val decoded = try {
+                    URLDecoder.decode(rawName.replace("+", "%2B"), "UTF-8")
+                } catch (e: Exception) { rawName }
+                var name = cleanName(decoded)
                 if (!name.contains('.')) name += "." + (mime.substringAfter('/', "jpg").replace("jpeg", "jpg"))
                 val imgMime = if (mime.startsWith("image/")) mime else "image/jpeg"
                 val sv = saveToStore(name, imgMime, true) { out ->
@@ -2487,7 +2555,7 @@ class MainActivity : Activity() {
 
     /** A page asked for a download: confirm first, sites must not drop files silently. */
     private fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, referer: String, profile: String) {
-        if (!url.startsWith("http")) { toast("Can't download this kind of link"); return }
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) { toast("Can't download this kind of link"); return }
         val name = cleanName(URLUtil.guessFileName(url, cd, mime))
         AlertDialog.Builder(this)
             .setTitle("Download file?")
@@ -2498,7 +2566,7 @@ class MainActivity : Activity() {
     }
 
     private fun startDownload(url: String, ua: String?, cd: String?, mime: String?, referer: String, retry: DlItem?, profile: String = "") {
-        if (!url.startsWith("http")) { toast("Can't download this kind of link"); return }
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) { toast("Can't download this kind of link"); return }
         val item = retry ?: DlItem(
             System.nanoTime(), cleanName(URLUtil.guessFileName(url, cd, mime)), url, referer,
             mime ?: "", -1, System.currentTimeMillis(), DlItem.RUNNING, "", "", ""
@@ -2506,7 +2574,7 @@ class MainActivity : Activity() {
         if (retry != null) {
             item.state = DlItem.RUNNING; item.done = 0; item.size = -1; item.note = ""; item.cancel = false
             item.time = System.currentTimeMillis(); item.uri = ""
-            downloads.items.remove(item); downloads.items.add(0, item)
+            downloads.remove(item); downloads.add(item)
         } else downloads.add(item)
         downloads.save(); dlChanged()
         toast("Downloading ${item.name}…")
@@ -2535,6 +2603,7 @@ class MainActivity : Activity() {
                     }
                 }
                 item.uri = sv.uri; item.where = sv.where; item.state = DlItem.DONE
+                if (sv.name.isNotEmpty()) item.name = sv.name
                 if (item.size < 0) item.size = item.done
                 toastUi("Saved $name to ${sv.where}")
             } catch (e: Throwable) {
@@ -2657,7 +2726,7 @@ class MainActivity : Activity() {
                 })
                 return
             }
-            downloads.items.toList().forEach { dl ->
+            synchronized(downloads.items) { downloads.items.toList() }.forEach { dl ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(12), dp(8), dp(12))
@@ -2826,11 +2895,16 @@ class MainActivity : Activity() {
 
     /** Opens [url] in the profile a bookmark / shortcut is bound to ("" = whatever profile the current tab is in). */
     private fun openIn(url: String, bound: String) {
+        if (bound.isNotEmpty() && bound != "main" && profiles.get(bound) == null) {
+            // Fail closed: a deleted profile's page must not load under
+            // whatever login the current tab happens to hold.
+            toast("That profile was deleted, link not opened")
+            return
+        }
         val want: String? = when {
             bound.isEmpty() -> null
             bound == "main" -> ""
-            profiles.get(bound) != null -> bound
-            else -> null   // that profile was deleted
+            else -> bound
         }
         if (want == null || want == (current?.profile ?: "")) load(url)
         else { captureThumb(); openTab(url, profile = want) }
@@ -2880,8 +2954,8 @@ class MainActivity : Activity() {
         val t = current ?: return
         val url = if (t.isHome) homeUrl() else t.url.ifEmpty { homeUrl() }
         captureThumb()
-        openTab(url, profile = profile)
-        closeTab(t)
+        val nt = openTab(url, profile = profile)
+        if (nt.profile == profile) closeTab(t) else closeTab(nt)
     }
 
     fun addProfile() {
@@ -3382,11 +3456,21 @@ class MainActivity : Activity() {
             val o = JSONObject(prefs.getString("session", null) ?: return false)
             val arr = o.getJSONArray("tabs")
             val dir = File(cacheDir, "tabthumbs")
+            var warnedProfile = false
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONObject(i)
                 val u = e.optString("u")
-                val pf = e.optString("p").let { if (it.isNotEmpty() && profiles.get(it) == null) "" else it }
-                val t = if (u.isEmpty()) openTab(HOME_PAGE, show = false, profile = pf) else openTab(u, show = false, lazy = true, profile = pf)
+                val savedPf = e.optString("p")
+                val pfGone = savedPf.isNotEmpty() && profiles.get(savedPf) == null
+                if (pfGone && !warnedProfile) {
+                    warnedProfile = true
+                    toast("A saved tab's profile was deleted, it was not restored")
+                }
+                val pf = if (pfGone) "" else savedPf
+                // Fail closed: a deleted profile's tab comes back as home,
+                // never as its page loading under the Main login.
+                val t = if (u.isEmpty() || pfGone) openTab(HOME_PAGE, show = false, profile = pf)
+                        else openTab(u, show = false, lazy = true, profile = pf)
                 if (u.isNotEmpty() && e.optBoolean("h")) t.isHome = true   // home screen shown over a loaded page
                 t.id = e.optLong("id", t.id)
                 t.group = e.optString("g").let { if (it.isNotEmpty() && tabGroups.get(it) == null) "" else it }
@@ -3442,6 +3526,17 @@ class MainActivity : Activity() {
         text = t.uppercase(); textSize = 12f; setTextColor(C_MUTED); typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.06f
         setPadding(0, dp(8), 0, dp(12))
+    }
+
+    /** History, jump-back-in, tab thumbnails, last page and favicons. Open tabs, bookmarks, shortcuts and downloads stay. */
+    fun clearBrowsingTraces() {
+        history.clear()
+        prefs.edit().remove("last_url").remove("jump_url").remove("jump_title").apply()
+        try { File(filesDir, "jump.png").delete() } catch (e: Exception) { }
+        try { File(cacheDir, "tabthumbs").listFiles()?.forEach { it.delete() } } catch (e: Exception) { }
+        try { File(filesDir, "favicons").listFiles()?.forEach { it.delete() } } catch (e: Exception) { }
+        tabs.forEach { it.thumb = null; try { it.web.clearHistory() } catch (e: Exception) { } }
+        refreshHome()
     }
 
     fun refreshHome() {
@@ -3568,14 +3663,39 @@ class MainActivity : Activity() {
             val cached = BitmapFactory.decodeFile(f.path)
             if (cached != null) { show(cached); return }
         }
+        // Never send a private/local hostname to a third party for an icon.
+        val h = host.lowercase()
+        val isPrivate = h == "localhost" || h.endsWith(".local") || !h.contains('.') ||
+            h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.").containsMatchIn(h)
+        if (isPrivate) return
         Thread {
+            var c: HttpURLConnection? = null
             try {
-                val c = URL("https://www.google.com/s2/favicons?domain=$host&sz=128").openConnection() as HttpURLConnection
+                val enc = java.net.URLEncoder.encode(host, "UTF-8")
+                c = URL("https://www.google.com/s2/favicons?domain=$enc&sz=128").openConnection() as HttpURLConnection
                 c.connectTimeout = 8000; c.readTimeout = 8000
-                val bytes = c.inputStream.use { it.readBytes() }
-                val bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (bm != null) { f.writeBytes(bytes); runOnUiThread { show(bm) } }
-            } catch (e: Exception) { }
+                val bytes = c.inputStream.use { ins ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 256 * 1024) return@use ByteArray(0)
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                if (bytes.isNotEmpty()) {
+                    val bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bm != null) { f.writeBytes(bytes); runOnUiThread { show(bm) } }
+                }
+            } catch (e: Exception) {
+            } finally {
+                try { c?.disconnect() } catch (e: Exception) { }
+            }
         }.start()
     }
 
@@ -3602,9 +3722,12 @@ class MainActivity : Activity() {
             .setView(box)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
-                var u = url.text.toString().trim()
-                if (u.isEmpty()) return@setPositiveButton
-                if (!u.startsWith("http")) u = "https://$u"
+                val raw = url.text.toString().trim()
+                if (raw.isEmpty()) return@setPositiveButton
+                val u = UrlGate.sanitize(raw, gamesDir()) ?: run {
+                    toast("Blocked: that link type isn't allowed")
+                    return@setPositiveButton
+                }
                 val n = name.text.toString().trim().ifEmpty { hostOf(u).ifEmpty { u } }
                 val pid = profSpin?.let { profileIdAt(it.selectedItemPosition) } ?: existing?.profile.orEmpty()
                 if (existing == null) shortcuts.items.add(Shortcut(n, u, pid))

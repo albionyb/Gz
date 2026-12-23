@@ -28,6 +28,9 @@ object UrlGate {
         // No whitespace or control characters anywhere: they are only ever
         // used to smuggle a scheme past a prefix check ("java\tscript:").
         if (u.any { it <= ' ' || it == '\u007f' }) return null
+        // Chromium treats a backslash in a special-scheme URL as a slash;
+        // never let one smuggle a different host past the checks below.
+        if (u.contains('\\')) return null
 
         val m = schemeRe.matchEntire(u)?.takeIf { !it.groupValues[1].contains('.') }
         if (m == null) {
@@ -44,7 +47,15 @@ object UrlGate {
     }
 
     private fun hasHost(u: String): Boolean = try {
-        !URI(u).host.isNullOrEmpty()
+        val uri = URI(u)
+        if (!uri.host.isNullOrEmpty()) true
+        else {
+            // URI rejects hosts with underscores that Chromium accepts.
+            val authority = uri.authority ?: return false
+            val hostPart = authority.substringAfterLast('@').substringBefore(':')
+            hostPart.isNotEmpty() && hostPart.all { it.isLetterOrDigit() || it in "_.-" } &&
+                !hostPart.startsWith(".") && !hostPart.endsWith(".") && !hostPart.contains("..")
+        }
     } catch (e: Exception) {
         false
     }

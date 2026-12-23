@@ -7,16 +7,16 @@ import org.json.JSONObject
 /** One entry in the download list. */
 class DlItem(
     val id: Long,
-    var name: String,
+    @Volatile var name: String,
     val url: String,
     val referer: String,
-    var mime: String,
-    var size: Long,          // -1 = unknown
-    var time: Long,
-    var state: Int,          // STATE_*
-    var uri: String,         // content:// (Android 10+) or file:// of the saved file
-    var where: String,       // human readable folder
-    var note: String         // error message
+    @Volatile var mime: String,
+    @Volatile var size: Long,          // -1 = unknown
+    @Volatile var time: Long,
+    @Volatile var state: Int,          // STATE_*
+    @Volatile var uri: String,         // content:// (Android 10+) or file:// of the saved file
+    @Volatile var where: String,       // human readable folder
+    @Volatile var note: String         // error message
 ) {
     companion object {
         const val RUNNING = 0
@@ -52,17 +52,19 @@ class DownloadStore(private val prefs: SharedPreferences) {
     }
 
     fun add(item: DlItem) {
-        items.add(0, item)
-        while (items.size > max) items.removeAt(items.size - 1)
+        synchronized(items) {
+            items.add(0, item)
+            while (items.size > max) items.removeAt(items.size - 1)
+        }
         save()
     }
 
-    fun remove(item: DlItem) { items.remove(item); save() }
+    fun remove(item: DlItem) { synchronized(items) { items.remove(item) }; save() }
 
     /** Removes everything that is not downloading right now. */
-    fun clearFinished() { items.removeAll { it.state != DlItem.RUNNING }; save() }
+    fun clearFinished() { synchronized(items) { items.removeAll { it.state != DlItem.RUNNING } }; save() }
 
-    fun anyRunning() = items.any { it.state == DlItem.RUNNING }
+    fun anyRunning() = synchronized(items) { items.any { it.state == DlItem.RUNNING } }
 
     fun save() {
         val arr = JSONArray()
@@ -80,4 +82,4 @@ class DownloadStore(private val prefs: SharedPreferences) {
 }
 
 /** Where a file ended up after saving. */
-class Saved(val where: String, val uri: String)
+class Saved(val where: String, val uri: String, val name: String = "")

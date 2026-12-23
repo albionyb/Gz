@@ -50,6 +50,13 @@ class UrlGateTest {
         assertEquals("file://${f.path}", UrlGate.sanitize("file://${f.path}", games))
     }
 
+    @Test fun underscoreHostPassesAndBackslashIsBlocked() {
+        assertEquals("https://my_host.example/x", UrlGate.sanitize("https://my_host.example/x", games))
+        assertEquals("https://EXAMPLE.com/x", UrlGate.sanitize("HTTPS://EXAMPLE.com/x", games))
+        assertNull(UrlGate.sanitize("https://example.com\\@evil.example/", games))
+        assertNull(UrlGate.sanitize("javascript:alert(1)", games))
+    }
+
     @Test fun homeMarkerAndBlankPass() {
         assertEquals("gbf:home", UrlGate.sanitize("gbf:home", games))
         assertEquals("about:blank", UrlGate.sanitize("about:blank", games))
