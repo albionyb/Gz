@@ -986,7 +986,7 @@ class MainActivity : Activity() {
         val url = when {
             q.startsWith("http://", true) -> "https://" + q.substring(7)
             q.startsWith("https://", true) -> q
-            q.contains(" ") || !q.contains(".") -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(q, "UTF-8")
+            q.contains(" ") || !q.contains(".") -> SearchEngines.searchUrl(prefs.getString("search_engine", SearchEngines.DEFAULT_ID), q)
             else -> "https://$q"
         }
         val t = current ?: return

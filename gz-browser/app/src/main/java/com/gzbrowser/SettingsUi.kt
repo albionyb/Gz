@@ -241,6 +241,10 @@ internal fun MainActivity.settingsHub(list: LinearLayout) {
         list, "Language",
         when (L10n.lang) { "zh" -> "中文"; "ja" -> "日本語"; else -> "English" }
     ) { chooseLanguage() }
+    actionRow(
+        list, "Search engine",
+        SearchEngines.byId(prefs.getString("search_engine", SearchEngines.DEFAULT_ID)).name
+    ) { chooseSearchEngine() }
     actionRow(list, "Browsing", "Home page, tabs, zoom, page width") { goSettings("browsing") }
     actionRow(
         list, "Profiles",
@@ -466,6 +470,39 @@ internal fun MainActivity.chooseLanguage() {
             dlg.dismiss()
             applyLanguage(codes[which])
             refreshSettings()
+        }
+        .setNegativeButton(tr("Cancel"), null)
+        .showT()
+}
+
+/** Engine names are proper nouns, never translated. Group rows are headers. */
+internal fun MainActivity.chooseSearchEngine() {
+    val rows = mutableListOf<Pair<String, SearchEngines.Engine?>>()
+    var lastGroup = ""
+    for (e in SearchEngines.all) {
+        if (e.group != lastGroup) { rows.add(tr(e.group) to null); lastGroup = e.group }
+        val mark = if (e.id == prefs.getString("search_engine", SearchEngines.DEFAULT_ID)) "● " else "○ "
+        rows.add(mark + e.name to e)
+    }
+    val adapter = object : android.widget.ArrayAdapter<String>(
+        this, android.R.layout.simple_list_item_1, rows.map { it.first }
+    ) {
+        override fun isEnabled(position: Int): Boolean = rows[position].second != null
+        override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+            val v = super.getView(position, convertView, parent) as android.widget.TextView
+            val header = rows[position].second == null
+            v.setTextColor(if (header) C_ACCENT else C_TEXT)
+            v.textSize = if (header) 13f else 16f
+            return v
+        }
+    }
+    AlertDialog.Builder(this).setTitle(tr("Search engine"))
+        .setAdapter(adapter) { dlg, which ->
+            rows[which].second?.let { e ->
+                prefs.edit().putString("search_engine", e.id).apply()
+                dlg.dismiss()
+                refreshSettings()
+            }
         }
         .setNegativeButton(tr("Cancel"), null)
         .showT()

@@ -19,6 +19,10 @@ object L10n {
 
     private val ZH: Map<String, String> = mapOf(
         "Copied" to "已复制",
+        "Search engine" to "搜索引擎",
+        "Global" to "全球",
+        "China" to "中国",
+        "Japan & Korea" to "日本和韩国",
         "Local file: %s" to "本地文件：%s",
         "Open local HTML file?" to "打开本地 HTML 文件？",
         "%s\n\nIt runs as a local page with no network access. Only open files you trust — a local page can imitate a login screen." to "%s\n\n它将作为本地页面运行，无法访问网络。只打开你信任的文件——本地页面可以模仿登录界面。",
@@ -584,6 +588,10 @@ object L10n {
     )
 
     private val JA: Map<String, String> = mapOf(
+        "Search engine" to "検索エンジン",
+        "Global" to "グローバル",
+        "China" to "中国",
+        "Japan & Korea" to "日本と韓国",
         "Copied" to "コピーしました",
         "Local file: %s" to "ローカルファイル：%s",
         "Open local HTML file?" to "ローカル HTML ファイルを開きますか？",
