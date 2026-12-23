@@ -32,9 +32,9 @@ class BookmarkStore(private val prefs: SharedPreferences) {
     } catch (e: Exception) { null }
 
     private fun parseArray(arr: JSONArray, depth: Int, budget: IntArray): List<Bookmark> {
-        require(depth <= 4) { "bookmarks nested too deep" }
+        require(depth <= 4) { L10n.tr("bookmarks nested too deep") }
         return (0 until arr.length()).map {
-            require(--budget[0] >= 0) { "too many bookmarks" }
+            require(--budget[0] >= 0) { L10n.tr("too many bookmarks") }
             val o = arr.getJSONObject(it)
             val kids = if (o.has("children")) parseArray(o.getJSONArray("children"), depth + 1, budget).toMutableList() else null
             Bookmark(

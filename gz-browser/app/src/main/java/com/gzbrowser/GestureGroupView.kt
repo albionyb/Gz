@@ -119,7 +119,7 @@ class GestureGroupView(private val act: MainActivity, private val kind: String) 
             c.drawRoundRect(r, dp(10f), dp(10f), line)
             txt.textAlign = Paint.Align.CENTER
             txt.color = C_TEXT; txt.textSize = dp(12f)
-            c.drawText(ch.name, r.centerX(), r.centerY() - dp(3f), txt)
+            c.drawText(L10n.tr(ch.name), r.centerX(), r.centerY() - dp(3f), txt)
             txt.color = C_MUTED; txt.textSize = dp(11f)
             val a = TextUtils.ellipsize(GestureMap.label(act.gestureAction(ch.key)), txt, r.width() - dp(8f), TextUtils.TruncateAt.END)
             c.drawText(a.toString(), r.centerX(), r.centerY() + dp(14f), txt)

@@ -184,7 +184,7 @@ internal fun MainActivity.colorDialog(
     box.addView(top)
     box.addView(wheel, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
     box.addView(TextView(this).apply {
-        text = "Brightness"; textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(8), 0, 0)
+        text = tr("Brightness"); textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(8), 0, 0)
     })
     box.addView(seek)
 
@@ -200,10 +200,10 @@ internal fun MainActivity.colorDialog(
     }
     box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(quick) })
 
-    val b = AlertDialog.Builder(this).setTitle(title)
+    val b = AlertDialog.Builder(this).setTitle(tr(title))
         .setView(ScrollView(this).apply { addView(box) })
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Apply") { _, _ -> onPick(cur or 0xFF000000.toInt()) }
-    if (neutralLabel != null) b.setNeutralButton(neutralLabel) { _, _ -> onNeutral?.invoke() }
+        .setNegativeButton(tr("Cancel"), null)
+        .setPositiveButton(tr("Apply")) { _, _ -> onPick(cur or 0xFF000000.toInt()) }
+    if (neutralLabel != null) b.setNeutralButton(tr(neutralLabel)) { _, _ -> onNeutral?.invoke() }
     b.showT()
 }

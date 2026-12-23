@@ -77,7 +77,7 @@ import com.gzbrowser.MainActivity.Companion.COLORS
 
 internal fun MainActivity.floatsOn() = prefs.getBoolean("float_show", true)
 
-internal fun MainActivity.floatActionName(a: String) = when (a) {
+internal fun MainActivity.floatActionName(a: String) = tr(when (a) {
     "back" -> "Back"
     "forward" -> "Forward"
     "reload" -> "Reload"
@@ -95,7 +95,7 @@ internal fun MainActivity.floatActionName(a: String) = when (a) {
     "find" -> "Find in page"
     "exit" -> "Exit app"
     else -> a
-}
+})
 
 internal val floatActionKeys = arrayOf("back", "forward", "reload", "home", "tabs", "menu", "shot", "full", "bubbles", "downloads", "notes", "drops", "spark", "find", "exit", "bookmark")
 
@@ -249,12 +249,12 @@ internal fun MainActivity.attachFloatTouch(v: View, b: FloatBtn) {
 }
 
 internal fun MainActivity.floatManager() {
-    val labels = mutableListOf("+ Add button", "Lock all", "Unlock all")
+    val labels = mutableListOf(tr("+ Add button"), tr("Lock all"), tr("Unlock all"))
     floats.items.forEach {
-        val name = if (it.action == "bookmark") it.label.ifBlank { "Link" } else floatActionName(it.action)
+        val name = if (it.action == "bookmark") it.label.ifBlank { tr("Link") } else floatActionName(it.action)
         labels += (if (it.locked) "🔒 " else "↔ ") + name
     }
-    AlertDialog.Builder(this).setTitle("Floating buttons")
+    AlertDialog.Builder(this).setTitle(tr("Floating buttons"))
         .setItems(labels.toTypedArray()) { _, i ->
             when (i) {
                 0 -> addFloat()
@@ -278,14 +278,14 @@ internal fun MainActivity.linkCandidates(): List<Bookmark> {
 
 /** Picks an action; for "bookmark" also picks which link. */
 internal fun MainActivity.pickFloatAction(done: (action: String, label: String, url: String, color: Int, icon: String) -> Unit) {
-    AlertDialog.Builder(this).setTitle("Button action")
+    AlertDialog.Builder(this).setTitle(tr("Button action"))
         .setItems(floatActionKeys.map { floatActionName(it) }.toTypedArray()) { _, i ->
             val a = floatActionKeys[i]
             if (a != "bookmark") { done(a, "", "", COLORS[0], ""); return@setItems }
             val cands = linkCandidates()
             if (cands.isEmpty()) { toast("Add a bookmark bubble first (or open a page)"); return@setItems }
-            AlertDialog.Builder(this).setTitle("Open which link?")
-                .setItems(cands.map { it.label }.toTypedArray()) { _, j ->
+            AlertDialog.Builder(this).setTitle(tr("Open which link?"))
+                .setItems(cands.map { tr(it.label) }.toTypedArray()) { _, j ->
                     val c = cands[j]
                     done("bookmark", c.label, c.url, c.color, c.icon)
                 }.showT()
@@ -309,8 +309,8 @@ internal fun MainActivity.addFloat() {
 
 internal fun MainActivity.floatEditMenu(b: FloatBtn) {
     val labels = arrayOf(
-        if (b.locked) "Unlock (allow moving)" else "Lock in place",
-        "Size: ${b.size}", "Opacity: ${b.alpha}%", "Change action", "Delete"
+        if (b.locked) tr("Unlock (allow moving)") else tr("Lock in place"),
+        tr("Size: %s").format(b.size), tr("Opacity: %s%%").format(b.alpha), tr("Change action"), tr("Delete")
     )
     AlertDialog.Builder(this).setItems(labels) { _, i ->
         when (i) {
@@ -335,14 +335,14 @@ internal fun MainActivity.seekDialog(title: String, min: Int, max: Int, cur: Int
         this.max = max - min; progress = cur - min
         setPadding(dp(24), dp(12), dp(24), dp(12))
     }
-    label.text = "$title: $cur"
+    label.text = tr("%s: %s").format(tr(title), cur)
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = "$title: ${p + min}" }
+        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = tr("%s: %s").format(tr(title), p + min) }
         override fun onStartTrackingTouch(s: SeekBar) {}
         override fun onStopTrackingTouch(s: SeekBar) {}
     })
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(label); addView(seek) }
     AlertDialog.Builder(this).setView(box)
-        .setPositiveButton("OK") { _, _ -> onSet(seek.progress + min) }
-        .setNegativeButton("Cancel", null).showT()
+        .setPositiveButton(tr("OK")) { _, _ -> onSet(seek.progress + min) }
+        .setNegativeButton(tr("Cancel"), null).showT()
 }

@@ -210,7 +210,26 @@ class MainActivity : Activity() {
     }
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    /** UI text in the chosen language; English source strings are the keys. */
+    fun tr(s: String): String {
+        // App-made download errors are stored as "HTTP <code>"; localize the label, keep the code.
+        val code = s.removePrefix("HTTP ")
+        return if (code != s && code.isNotEmpty() && code.all { it.isDigit() }) {
+            L10n.tr("HTTP %s").format(code)
+        } else L10n.tr(s)
+    }
+
+    fun toast(s: String) = Toast.makeText(this, tr(s), Toast.LENGTH_SHORT).show()
+
+    /** Applies a language choice at once, no restart and no tab reload. */
+    fun applyLanguage(code: String) {
+        L10n.lang = code
+        prefs.edit().putString("ui_lang", code).apply()
+        if (::urlBar.isInitialized) urlBar.hint = tr("Search or URL")
+        refreshBubbles()
+        refreshHome()
+    }
     private fun toastUi(s: String) = runOnUiThread { toast(s) }
     private fun copyText(s: String) {
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
@@ -221,6 +240,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("gbf", MODE_PRIVATE)
+        L10n.lang = prefs.getString("ui_lang", "en") ?: "en"
         store = BookmarkStore(prefs)
         history = HistoryStore(prefs)
         shortcuts = ShortcutStore(prefs)
@@ -259,7 +279,7 @@ class MainActivity : Activity() {
 
     /** Address-bar text: a local page is labelled as one, so it can't pose as a website. */
     private fun displayUrl(url: String): String =
-        if (url.startsWith("file:")) "Local file: " + url.substringAfterLast('/') else url
+        if (url.startsWith("file:")) tr("Local file: %s").format(url.substringAfterLast('/')) else url
 
     /** Another app (file manager) asked Gz Browser to open an .html file. */
     private fun handleViewIntent(i: Intent?) {
@@ -270,17 +290,16 @@ class MainActivity : Activity() {
         // Any installed app can send this intent, so never open the file
         // silently: the user confirms the exact file first.
         AlertDialog.Builder(this)
-            .setTitle("Open local HTML file?")
+            .setTitle(tr("Open local HTML file?"))
             .setMessage(
-                "${localHtmlName(uri)}\n\n" +
-                    "It runs as a local page with no network access. " +
-                    "Only open files you trust — a local page can imitate a login screen." +
+                tr("%s\n\nIt runs as a local page with no network access. Only open files you trust — a local page can imitate a login screen.")
+                    .format(localHtmlName(uri)) +
                     (if (File(gamesDir(), localHtmlName(uri)).exists())
-                        "\n\nA saved local file with this name already exists and will be replaced."
+                        tr("\n\nA saved local file with this name already exists and will be replaced.")
                     else "")
             )
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Open") { _, _ -> openLocalHtml(uri) }
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Open")) { _, _ -> openLocalHtml(uri) }
             .showT()
     }
 
@@ -303,11 +322,11 @@ class MainActivity : Activity() {
             1 -> pickHtmlWithSystemPicker()
             2 -> pickHtmlWithAppPicker()
             else -> AlertDialog.Builder(this)
-                .setTitle("Open HTML file")
-                .setItems(arrayOf("System picker", "File picker app")) { _, which ->
+                .setTitle(tr("Open HTML file"))
+                .setItems(arrayOf(tr("System picker"), tr("File picker app"))) { _, which ->
                     if (which == 0) pickHtmlWithSystemPicker() else pickHtmlWithAppPicker()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(tr("Cancel"), null)
                 .showT()
         }
     }
@@ -315,24 +334,24 @@ class MainActivity : Activity() {
     fun htmlPickerLabel(): String {
         val app = prefs.getString("html_picker_app_label", "").orEmpty()
         return when (prefs.getInt("html_picker_mode", 0)) {
-            1 -> "System picker"
-            2 -> if (app.isNotEmpty()) "File picker app: $app" else "File picker app"
-            else -> "Ask every time"
+            1 -> tr("System picker")
+            2 -> if (app.isNotEmpty()) tr("File picker app: %s").format(app) else tr("File picker app")
+            else -> tr("Ask every time")
         }
     }
 
     /** Settings: keep Ask, or make one picker the permanent HTML picker. */
     fun chooseHtmlPicker() {
-        val names = arrayOf("Ask every time", "System picker", "File picker app")
+        val names = arrayOf(tr("Ask every time"), tr("System picker"), tr("File picker app"))
         AlertDialog.Builder(this)
-            .setTitle("HTML file picker")
+            .setTitle(tr("HTML file picker"))
             .setSingleChoiceItems(names, prefs.getInt("html_picker_mode", 0).coerceIn(0, 2)) { dlg, which ->
                 dlg.dismiss()
                 prefs.edit().putInt("html_picker_mode", which).apply()
                 refreshSettings()
                 if (which == 2) chooseHtmlPickerApp()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(tr("Cancel"), null)
             .showT()
     }
 
@@ -351,7 +370,7 @@ class MainActivity : Activity() {
             toast("No file picker app found")
             return
         }
-        val labels = listOf("Choose app each time") +
+        val labels = listOf(tr("Choose app each time")) +
             apps.map { it.loadLabel(packageManager).toString() }
         val saved = prefs.getString("html_picker_app", "").orEmpty()
         val checked = apps.indexOfFirst {
@@ -359,7 +378,7 @@ class MainActivity : Activity() {
                 .flattenToString() == saved
         } + 1
         AlertDialog.Builder(this)
-            .setTitle("File picker app")
+            .setTitle(tr("File picker app"))
             .setSingleChoiceItems(labels.toTypedArray(), checked) { dlg, which ->
                 dlg.dismiss()
                 if (which == 0) {
@@ -382,7 +401,7 @@ class MainActivity : Activity() {
                 }
                 refreshSettings()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(tr("Cancel"), null)
             .showT()
     }
 
@@ -464,7 +483,7 @@ class MainActivity : Activity() {
             // No auto-fullscreen: the address bar stays visible so the
             // "Local file:" label can be seen.
         } catch (e: Exception) {
-            toast("Couldn't open the file: ${e.message}")
+            toast(tr("Couldn't open the file: %s").format(e.message?.let { tr(it) }))
         }
     }
 
@@ -529,7 +548,7 @@ class MainActivity : Activity() {
         val now = SystemClock.uptimeMillis()
         if (now - lastBlockToast < 2000) return
         lastBlockToast = now
-        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        runOnUiThread { Toast.makeText(this, tr(msg), Toast.LENGTH_SHORT).show() }
     }
 
     fun hostOf(url: String): String = try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }
@@ -604,7 +623,7 @@ class MainActivity : Activity() {
         val web: WebView = newWebView(prof) ?: run {
             // Fail closed: never load a profile-bound page in Main, where it
             // would run with the primary login session.
-            toast("Profile \"${profiles.nameOf(prof)}\" isn't available, page not opened")
+            toast(tr("Profile \"%s\" isn't available, page not opened").format(profiles.nameOf(prof)))
             prof = ""
             url = HOME_PAGE
             newWebView("")!!
@@ -877,7 +896,7 @@ class MainActivity : Activity() {
         val old = current
         current = tab
         if (old != null && old !== tab && old.profile != tab.profile && profiles.items.isNotEmpty())
-            toast("Profile: ${profiles.nameOf(tab.profile)}")
+            toast(tr("Profile: %s").format(profiles.nameOf(tab.profile)))
         if (old != null && old !== tab) {
             captureTabThumb(old)
             container.removeView(old.web)
@@ -994,7 +1013,7 @@ class MainActivity : Activity() {
 
         urlBar = EditText(this).apply {
             setSingleLine()
-            hint = "Search or URL"
+            hint = tr("Search or URL")
             setTextColor(Color.WHITE)
             setHintTextColor(C_MUTED)
             textSize = 14f
@@ -1117,7 +1136,7 @@ class MainActivity : Activity() {
         frame.addView(panelLayer, FrameLayout.LayoutParams(-1, -1))
 
         shield = TextView(this).apply {
-            text = "Capturing full page…\nplease don't touch the screen"
+            text = tr("Capturing full page…\nplease don't touch the screen")
             setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
             setBackgroundColor(0xB0000000.toInt())
             isClickable = true
@@ -1302,7 +1321,7 @@ class MainActivity : Activity() {
     fun refreshBubbles() {
         bubbleRow.removeAllViews()
         store.items.forEach { b ->
-            val v = bubble(b.label, b.color, b.isFolder, b.icon)
+            val v = bubble(bmDisplayLabel(b), b.color, b.isFolder, b.icon)
             v.setOnClickListener { if (b.isFolder) openFolder(b) else openBm(b) }
             v.setOnLongClickListener { beginBubbleDrag(v, b); true }
             v.setOnTouchListener { _, ev -> bubbleTouch(ev) }
@@ -1315,10 +1334,10 @@ class MainActivity : Activity() {
                 setStroke(dp(1), C_BORDER, dp(4).toFloat(), dp(3).toFloat())
             }
         }
-        val add = dockCell(addTile, "Add", bubbleTile())
+        val add = dockCell(addTile, tr("Add"), bubbleTile())
         add.setOnClickListener {
             AlertDialog.Builder(this)
-                .setItems(arrayOf("Bookmark this page", "Tool (notes, drops, exit...)", "New folder")) { _, w ->
+                .setItems(arrayOf(tr("Bookmark this page"), tr("Tool (notes, drops, exit...)"), tr("New folder"))) { _, w ->
                     when (w) {
                         0 -> addCurrentBookmark()
                         1 -> editBookmark(null, newTool = true)
@@ -1464,7 +1483,7 @@ class MainActivity : Activity() {
                 items.removeAt(from)
                 folder.children?.add(b)
                 store.save(); refreshBubbles()
-                toast("Moved into ${folder.label}")
+                toast(tr("Moved into %s").format(folder.label))
             }
             target != from && target >= 0 && target < items.size -> {
                 items.add(target, items.removeAt(from))
@@ -1484,10 +1503,22 @@ class MainActivity : Activity() {
         "history" to "History", "downloads" to "Downloads", "settings" to "Settings"
     )
 
-    private fun toolName(k: String) = TOOLS.firstOrNull { it.first == k }?.second ?: k
+    private fun toolName(k: String) = tr(TOOLS.firstOrNull { it.first == k }?.second ?: k)
+
+    /** Stored labels stay as saved; only untouched built-in defaults follow the UI language. */
+    private fun bmDisplayLabel(b: Bookmark): String {
+        val rawTool = if (b.url.startsWith("tool:")) {
+            TOOLS.firstOrNull { it.first == b.url.removePrefix("tool:") }?.second
+        } else null
+        return when {
+            rawTool != null && b.label == rawTool.take(10) -> tr(rawTool)
+            b.icon.isNotEmpty() && b.label == BmIcons.short(b.icon) -> tr(b.label)
+            else -> b.label
+        }
+    }
 
     private fun bmSub(b: Bookmark): String =
-        if (b.url.startsWith("tool:")) "Tool: " + toolName(b.url.removePrefix("tool:")) else hostOf(b.url).ifEmpty { b.url }
+        if (b.url.startsWith("tool:")) tr("Tool: %s").format(toolName(b.url.removePrefix("tool:"))) else hostOf(b.url).ifEmpty { b.url }
 
     private fun runTool(k: String) {
         when (k) {
@@ -1504,12 +1535,12 @@ class MainActivity : Activity() {
 
     private fun openFolder(f: Bookmark) {
         val kids = f.children ?: return
-        val names = kids.map { "${it.label}   ${bmSub(it)}" }.toTypedArray()
+        val names = kids.map { "${bmDisplayLabel(it)}   ${bmSub(it)}" }.toTypedArray()
         val dlg = AlertDialog.Builder(this)
             .setTitle(f.label)
             .setItems(names) { _, i -> openBm(kids[i]) }
-            .setNeutralButton("+ This page") { _, _ -> addCurrentBookmark(f) }
-            .setNegativeButton("Close", null)
+            .setNeutralButton(tr("+ This page")) { _, _ -> addCurrentBookmark(f) }
+            .setNegativeButton(tr("Close"), null)
             .create()
         dlg.show(); styleDlg(dlg)
         dlg.listView.setOnItemLongClickListener { _, _, i, _ ->
@@ -1533,7 +1564,7 @@ class MainActivity : Activity() {
         if (top) { labels += "Move left"; labels += "Move right" }
         labels += "Delete"
         AlertDialog.Builder(this)
-            .setItems(labels.toTypedArray()) { _, which ->
+            .setItems(labels.map { tr(it) }.toTypedArray()) { _, which ->
                 when (labels[which]) {
                     "Replace link with current page" -> {
                         val u = visibleUrl()
@@ -1555,9 +1586,9 @@ class MainActivity : Activity() {
         val isFolder = existing?.isFolder ?: newFolder
         val isTool = !isFolder && (newTool || existing?.url?.startsWith("tool:") == true)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val label = EditText(this).apply { hint = "Label (optional with an icon)"; setText(existing?.label ?: ""); setSingleLine() }
+        val label = EditText(this).apply { hint = tr("Label (optional with an icon)"); setText(existing?.label ?: ""); setSingleLine() }
         val url = EditText(this).apply {
-            hint = "URL"; setText(existing?.url ?: current?.url.orEmpty()); setSingleLine()
+            hint = tr("URL"); setText(existing?.url ?: current?.url.orEmpty()); setSingleLine()
         }
         val toolSpin = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, TOOLS.map { it.second })
@@ -1572,7 +1603,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(10), dp(4), dp(10))
             addView(TextView(this@MainActivity).apply {
-                text = if (isFolder) "Folder color" else "Color"; textSize = 16f; setTextColor(Color.WHITE)
+                text = if (isFolder) tr("Folder color") else tr("Color"); textSize = 16f; setTextColor(Color.WHITE)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(colorDot, LinearLayout.LayoutParams(dp(30), dp(30)))
             setOnClickListener {
@@ -1584,7 +1615,7 @@ class MainActivity : Activity() {
         }
         val folders = store.folders()
         val placeSpin = Spinner(this).apply {
-            val names = listOf("Place: bubble row") + folders.map { "Place: folder ${it.label}" }
+            val names = listOf(tr("Place: bubble row")) + folders.map { tr("Place: folder %s").format(it.label) }
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
             val parent = existing?.let { store.parentList(it) }
             val idx = when {
@@ -1620,7 +1651,7 @@ class MainActivity : Activity() {
         box.addView(label)
         box.addView(iconScroll)
         if (fixedUrl != null) box.addView(TextView(this).apply {
-            text = "Link: " + hostOf(fixedUrl).ifEmpty { fixedUrl }
+            text = tr("Link: %s").format(hostOf(fixedUrl).ifEmpty { fixedUrl })
             setTextColor(0xFF9E9E9E.toInt()); textSize = 13f; setPadding(0, dp(6), 0, dp(6))
         })
         if (isTool) box.addView(toolSpin) else if (!isFolder && fixedUrl == null) box.addView(url)
@@ -1628,22 +1659,22 @@ class MainActivity : Activity() {
         if (!isFolder) { box.addView(placeSpin); profSpin?.let { box.addView(it) } }
         AlertDialog.Builder(this)
             .setTitle(
-                when {
+                tr(when {
                     existing == null && isFolder -> "Add folder"
                     existing == null && isTool -> "Add tool"
                     existing == null -> "Add bookmark"
                     isFolder -> "Edit folder"
                     isTool -> "Edit tool"
                     else -> "Edit bookmark"
-                }
+                })
             )
             .setView(box)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Save")) { _, _ ->
                 val toolKey = TOOLS[toolSpin.selectedItemPosition].first
                 if (isTool) pickedIcon = pickedIcon.ifEmpty { BmIcons.toolKey(toolKey) }
                 val l = label.text.toString().trim().take(10).ifEmpty {
-                    if (isTool) toolName(toolKey).take(10) else BmIcons.short(pickedIcon).ifEmpty { "?" }
+                    if (isTool) (TOOLS.firstOrNull { it.first == toolKey }?.second ?: toolKey).take(10) else BmIcons.short(pickedIcon).ifEmpty { "?" }
                 }
                 val rawU = if (isTool) "tool:$toolKey" else fixedUrl ?: url.text.toString().trim()
                 val u = if (isTool || isFolder) rawU else UrlGate.sanitize(rawU, gamesDir()) ?: run {
@@ -1691,24 +1722,24 @@ class MainActivity : Activity() {
 
         class MenuItem(val icon: Int, val title: String, val sub: String?, val act: () -> Unit)
         val items = listOf(
-            MenuItem(R.drawable.ic_m_link, "Go to URL", null) {
+            MenuItem(R.drawable.ic_m_link, tr("Go to URL"), null) {
                 showBar()
                 urlBar.requestFocus(); urlBar.selectAll()
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(urlBar, 0)
             },
-            MenuItem(R.drawable.ic_m_home, "Home", null) { goHome() },
-            MenuItem(R.drawable.ic_m_history, "History", null) { showHistory() },
-            MenuItem(R.drawable.ic_m_file, "Open HTML file", null) { pickHtmlFile() },
-            MenuItem(R.drawable.ic_m_desktop, "Desktop site", if (desk) "On" else "Off") { toggleDesktop(host, desk) },
-            MenuItem(R.drawable.ic_m_full, "Full screen", if (fullscreen()) "On" else "Off") { setFullscreen(!fullscreen()) },
-            MenuItem(R.drawable.ic_bm_width, "Page width", "${prefs.getInt("width_pct", 100)}%") { widthDialog() },
-            MenuItem(R.drawable.ic_m_profile, "Profile", profiles.nameOf(current?.profile.orEmpty())) { profileMenu() },
-            MenuItem(R.drawable.ic_m_find, "Find in page", null) { showFind() },
-            MenuItem(R.drawable.ic_m_settings, "Settings", null) { openSettings() },
-            MenuItem(R.drawable.ic_m_shield, "Ad blocking", if (blk) "On" else "Off") { toggleBlock(host, blk) },
-            MenuItem(R.drawable.ic_m_notes, "Notes", null) { showNotes() },
-            MenuItem(R.drawable.ic_m_spark, "Spark", null) { showSpark() },
-            MenuItem(R.drawable.ic_m_drop, "Drop tracker", null) { showDrops() }
+            MenuItem(R.drawable.ic_m_home, tr("Home"), null) { goHome() },
+            MenuItem(R.drawable.ic_m_history, tr("History"), null) { showHistory() },
+            MenuItem(R.drawable.ic_m_file, tr("Open HTML file"), null) { pickHtmlFile() },
+            MenuItem(R.drawable.ic_m_desktop, tr("Desktop site"), if (desk) tr("On") else tr("Off")) { toggleDesktop(host, desk) },
+            MenuItem(R.drawable.ic_m_full, tr("Full screen"), if (fullscreen()) tr("On") else tr("Off")) { setFullscreen(!fullscreen()) },
+            MenuItem(R.drawable.ic_bm_width, tr("Page width"), "${prefs.getInt("width_pct", 100)}%") { widthDialog() },
+            MenuItem(R.drawable.ic_m_profile, tr("Profile"), profiles.nameOf(current?.profile.orEmpty())) { profileMenu() },
+            MenuItem(R.drawable.ic_m_find, tr("Find in page"), null) { showFind() },
+            MenuItem(R.drawable.ic_m_settings, tr("Settings"), null) { openSettings() },
+            MenuItem(R.drawable.ic_m_shield, tr("Ad blocking"), if (blk) tr("On") else tr("Off")) { toggleBlock(host, blk) },
+            MenuItem(R.drawable.ic_m_notes, tr("Notes"), null) { showNotes() },
+            MenuItem(R.drawable.ic_m_spark, tr("Spark"), null) { showSpark() },
+            MenuItem(R.drawable.ic_m_drop, tr("Drop tracker"), null) { showDrops() }
         )
         items.chunked(3).forEach { rowItems ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1749,7 +1780,7 @@ class MainActivity : Activity() {
         val t = current ?: return
         setSiteMode(t, !currentlyOn)
         t.web.reload()
-        toast("Desktop site ${if (!currentlyOn) "ON" else "OFF"} for $host")
+        toast(if (!currentlyOn) tr("Desktop site ON for %s").format(host) else tr("Desktop site OFF for %s").format(host))
     }
 
     private fun toggleBlock(host: String, currentlyOn: Boolean) {
@@ -1760,7 +1791,7 @@ class MainActivity : Activity() {
         if (currentlyOn) set.add(host) else set.remove(host)
         prefs.edit().putStringSet("nofilter_hosts", set).apply()
         current?.web?.reload()
-        toast("Ad blocking ${if (!currentlyOn) "ON" else "OFF"} for $host")
+        toast(if (!currentlyOn) tr("Ad blocking ON for %s").format(host) else tr("Ad blocking OFF for %s").format(host))
     }
 
     // ---------- Tabs ----------
@@ -2023,12 +2054,12 @@ class MainActivity : Activity() {
         // ---- group dialogs and menus ----
         fun nameDialog(title: String, initial: String, onName: (String) -> Unit) {
             val input = EditText(this).apply {
-                setSingleLine(); hint = "Group name"; setText(initial); setSelection(initial.length)
+                setSingleLine(); hint = tr("Group name"); setText(initial); setSelection(initial.length)
                 setPadding(dp(24), dp(14), dp(24), dp(10))
             }
-            AlertDialog.Builder(this).setTitle(title).setView(input)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save") { _, _ ->
+            AlertDialog.Builder(this).setTitle(tr(title)).setView(input)
+                .setNegativeButton(tr("Cancel"), null)
+                .setPositiveButton(tr("Save")) { _, _ ->
                     val n = input.text.toString().trim().take(20)
                     if (n.isNotEmpty()) onName(n)
                 }.showT()
@@ -2045,14 +2076,14 @@ class MainActivity : Activity() {
         fun groupMenu(g: TabGroup) {
             val n = tabs.count { it.group == g.id }
             AlertDialog.Builder(this).setTitle(g.name)
-                .setItems(arrayOf("Rename", "Change color", "Close all tabs in group", "Delete group (keep tabs)")) { _, i ->
+                .setItems(arrayOf(tr("Rename"), tr("Change color"), tr("Close all tabs in group"), tr("Delete group (keep tabs)"))) { _, i ->
                     when (i) {
                         0 -> nameDialog("Rename group", g.name) { nn ->
                             if (tabGroups.nameTaken(nn, g)) toast("That name is taken") else { g.name = nn; changed() }
                         }
                         1 -> colorDialog("Group color", g.color) { g.color = it; changed() }
                         2 -> if (n == 0) toast("No tabs in this group")
-                            else confirm("Close $n tab(s) in \"${g.name}\"?", "Close") {
+                            else confirm(tr("Close %s tab(s) in \"%s\"?").format(n, g.name), "Close") {
                                 tabs.filter { it.group == g.id }.forEach { closeTab(it) }
                                 changed()
                             }
@@ -2068,7 +2099,7 @@ class MainActivity : Activity() {
         fun pickGroup(t: Tab) {
             val gs = tabGroups.items.filter { it.id != t.group }
             if (gs.isEmpty()) return
-            AlertDialog.Builder(this).setTitle("Move to group")
+            AlertDialog.Builder(this).setTitle(tr("Move to group"))
                 .setItems(gs.map { it.name }.toTypedArray()) { _, i ->
                     applyDrop(t, null, DropTarget(2, null, gs[i].id, false))
                     doRefresh()
@@ -2078,13 +2109,13 @@ class MainActivity : Activity() {
         fun tabMenu(t: Tab) {
             val labels = ArrayList<String>()
             val acts = ArrayList<() -> Unit>()
-            if (tabGroups.items.any { it.id != t.group }) { labels += "Move to group…"; acts += { pickGroup(t) } }
-            labels += "New group with this tab…"
+            if (tabGroups.items.any { it.id != t.group }) { labels += tr("Move to group…"); acts += { pickGroup(t) } }
+            labels += tr("New group with this tab…")
             acts += { newGroup { g -> applyDrop(t, null, DropTarget(2, null, g.id, false)); doRefresh() } }
-            if (t.group.isNotEmpty()) { labels += "Remove from group"; acts += { applyDrop(t, null, DropTarget(3, null, "", false)); doRefresh() } }
-            labels += "Close tab"
+            if (t.group.isNotEmpty()) { labels += tr("Remove from group"); acts += { applyDrop(t, null, DropTarget(3, null, "", false)); doRefresh() } }
+            labels += tr("Close tab")
             acts += { closeTab(t); doRefresh() }
-            val title = t.title.ifEmpty { if (t.isHome) "Home" else hostOf(t.url).ifEmpty { "New tab" } }
+            val title = t.title.ifEmpty { if (t.isHome) tr("Home") else hostOf(t.url).ifEmpty { tr("New tab") } }
             AlertDialog.Builder(this).setTitle(title.take(40))
                 .setItems(labels.toTypedArray()) { _, i -> acts[i]() }.showT()
         }
@@ -2201,7 +2232,7 @@ class MainActivity : Activity() {
                 }
                 setOnClickListener { switchTo(t); d.dismiss() }
             }
-            val title = t.title.ifEmpty { if (t.isHome) "Home" else hostOf(t.url).ifEmpty { "New tab" } }
+            val title = t.title.ifEmpty { if (t.isHome) tr("Home") else hostOf(t.url).ifEmpty { tr("New tab") } }
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val fav: View = if (t.favicon != null) ImageView(this).apply {
                 setImageBitmap(t.favicon); scaleType = ImageView.ScaleType.FIT_CENTER
@@ -2254,7 +2285,7 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(color) }
             }, LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(10) })
             row.addView(TextView(this).apply {
-                text = g?.name ?: "Ungrouped"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                text = g?.name ?: tr("Ungrouped"); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (g == null) C_MUTED else C_TEXT)
                 setSingleLine(); ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2281,7 +2312,7 @@ class MainActivity : Activity() {
         fun addSection(list: List<Tab>, emptyHint: String?) {
             if (list.isEmpty()) {
                 if (emptyHint != null) content.addView(TextView(this).apply {
-                    text = emptyHint; textSize = 12f; setTextColor(C_MUTED); setPadding(dp(16), dp(8), dp(16), dp(8))
+                    text = emptyHint?.let { tr(it) }; textSize = 12f; setTextColor(C_MUTED); setPadding(dp(16), dp(8), dp(16), dp(8))
                 }, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
                 return
             }
@@ -2321,7 +2352,7 @@ class MainActivity : Activity() {
 
         // long-press the count: close all tabs
         tabsCell.setOnLongClickListener {
-            AlertDialog.Builder(this).setItems(arrayOf("Close all tabs")) { _, _ ->
+            AlertDialog.Builder(this).setItems(arrayOf(tr("Close all tabs"))) { _, _ ->
                 tabs.toList().forEach { closeTab(it) }
                 doRefresh()
             }.showT()
@@ -2338,7 +2369,7 @@ class MainActivity : Activity() {
         val dateFmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
         val shown = mutableListOf<HistoryItem>()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), 0) }
-        val search = EditText(this).apply { hint = "Search history"; setSingleLine() }
+        val search = EditText(this).apply { hint = tr("Search history"); setSingleLine() }
         val list = ListView(this)
         var dlg: AlertDialog? = null
         val adapter = object : ArrayAdapter<HistoryItem>(this, 0, shown) {
@@ -2368,7 +2399,7 @@ class MainActivity : Activity() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, i, _ -> load(shown[i].url); dlg?.dismiss() }
         list.setOnItemLongClickListener { _, _, i, _ ->
-            AlertDialog.Builder(this).setItems(arrayOf("Delete entry", "Copy link", "Open in new tab")) { _, w ->
+            AlertDialog.Builder(this).setItems(arrayOf(tr("Delete entry"), tr("Copy link"), tr("Open in new tab"))) { _, w ->
                 val item = shown[i]
                 when (w) {
                     0 -> { history.remove(item); refresh() }
@@ -2387,14 +2418,14 @@ class MainActivity : Activity() {
         box.addView(list, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.6f).toInt()))
         refresh()
         dlg = AlertDialog.Builder(this)
-            .setTitle("History")
+            .setTitle(tr("History"))
             .setView(box)
-            .setNeutralButton("Clear all") { _, _ ->
-                AlertDialog.Builder(this).setMessage("Clear all history?")
-                    .setPositiveButton("Clear") { _, _ -> history.clear(); toast("History cleared") }
-                    .setNegativeButton("Cancel", null).showT()
+            .setNeutralButton(tr("Clear all")) { _, _ ->
+                AlertDialog.Builder(this).setMessage(tr("Clear all history?"))
+                    .setPositiveButton(tr("Clear")) { _, _ -> history.clear(); toast("History cleared") }
+                    .setNegativeButton(tr("Cancel"), null).showT()
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton(tr("Close"), null)
             .create()
         dlg?.let { it.show(); styleDlg(it) }
     }
@@ -2405,18 +2436,18 @@ class MainActivity : Activity() {
         val labels = mutableListOf<String>()
         val acts = mutableListOf<() -> Unit>()
         if (!src.isNullOrEmpty()) {
-            labels += "Save image"; acts += { saveImage(src, tab.url) }
+            labels += tr("Save image"); acts += { saveImage(src, tab.url) }
             if (UrlGate.sanitize(src, gamesDir()) != null) {
-                labels += "Open image in new tab"; acts += { openTab(src, profile = tab.profile) }
+                labels += tr("Open image in new tab"); acts += { openTab(src, profile = tab.profile) }
             }
-            labels += "Copy image link"; acts += { copyText(src) }
+            labels += tr("Copy image link"); acts += { copyText(src) }
         }
         if (!link.isNullOrEmpty()) {
             if (UrlGate.sanitize(link, gamesDir()) != null) {
-                labels += "Open link in new tab"; acts += { openTab(link, profile = tab.profile) }
-                labels += "Open link here"; acts += { loadInTab(tab, link) }
+                labels += tr("Open link in new tab"); acts += { openTab(link, profile = tab.profile) }
+                labels += tr("Open link here"); acts += { loadInTab(tab, link) }
             }
-            labels += "Copy link"; acts += { copyText(link) }
+            labels += tr("Copy link"); acts += { copyText(link) }
         }
         if (labels.isEmpty()) return
         AlertDialog.Builder(this).setItems(labels.toTypedArray()) { _, i -> acts[i]() }.showT()
@@ -2546,9 +2577,9 @@ class MainActivity : Activity() {
                     c.inputStream.use { it.copyTo(out) }
                 }
                 logSaved(name, imgMime, sv, url, referer)
-                toastUi("Saved to ${sv.where}")
+                toastUi(tr("Saved to %s").format(sv.where))
             } catch (e: Exception) {
-                toastUi("Save failed: ${e.message}")
+                toastUi(tr("Save failed: %s").format(e.message?.let { tr(it) }))
             }
         }.start()
     }
@@ -2558,10 +2589,10 @@ class MainActivity : Activity() {
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) { toast("Can't download this kind of link"); return }
         val name = cleanName(URLUtil.guessFileName(url, cd, mime))
         AlertDialog.Builder(this)
-            .setTitle("Download file?")
-            .setMessage("$name\nFrom ${hostOf(url).ifEmpty { "this site" }}")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Download") { _, _ -> startDownload(url, ua, cd, mime, referer, null, profile) }
+            .setTitle(tr("Download file?"))
+            .setMessage(tr("%s\nFrom %s").format(name, hostOf(url).ifEmpty { tr("this site") }))
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Download")) { _, _ -> startDownload(url, ua, cd, mime, referer, null, profile) }
             .showT()
     }
 
@@ -2577,7 +2608,7 @@ class MainActivity : Activity() {
             downloads.remove(item); downloads.add(item)
         } else downloads.add(item)
         downloads.save(); dlChanged()
-        toast("Downloading ${item.name}…")
+        toast(tr("Downloading %s…").format(item.name))
         val cookie = cookiesOf(item.profile)?.getCookie(item.url)   // read here: profile lookups belong on the UI thread
         Thread {
             var lastUi = 0L
@@ -2605,12 +2636,12 @@ class MainActivity : Activity() {
                 item.uri = sv.uri; item.where = sv.where; item.state = DlItem.DONE
                 if (sv.name.isNotEmpty()) item.name = sv.name
                 if (item.size < 0) item.size = item.done
-                toastUi("Saved $name to ${sv.where}")
+                toastUi(tr("Saved %s to %s").format(name, sv.where))
             } catch (e: Throwable) {
                 if (item.cancel) { item.state = DlItem.CANCELED; item.note = "Canceled" }
                 else {
                     item.state = DlItem.FAILED; item.note = e.message ?: "Error"
-                    toastUi("Download failed: ${item.note}")
+                    toastUi(tr("Download failed: %s").format(tr(item.note)))
                 }
             }
             runOnUiThread { downloads.save(); dlChanged() }
@@ -2628,7 +2659,7 @@ class MainActivity : Activity() {
     }
 
     private fun openDl(dl: DlItem) {
-        if (!dl.uri.startsWith("content:")) { toast("Saved in ${dl.where}"); return }
+        if (!dl.uri.startsWith("content:")) { toast(tr("Saved in %s").format(dl.where)); return }
         try {
             startActivity(
                 Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(dl.uri), dl.mime.ifEmpty { "*/*" })
@@ -2647,15 +2678,15 @@ class MainActivity : Activity() {
             val send = Intent(Intent.ACTION_SEND).setType(dl.mime.ifEmpty { "*/*" })
                 .putExtra(Intent.EXTRA_STREAM, Uri.parse(dl.uri))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivity(Intent.createChooser(send, "Share"))
-        } catch (e: Exception) { toast("Can't share: ${e.message}") }
+            startActivity(Intent.createChooser(send, tr("Share")))
+        } catch (e: Exception) { toast(tr("Can't share: %s").format(e.message?.let { tr(it) })) }
     }
 
     private fun deleteDlFile(dl: DlItem) {
         try {
             if (dl.uri.startsWith("content:")) contentResolver.delete(Uri.parse(dl.uri), null, null)
             else File(Uri.parse(dl.uri).path ?: "").delete()
-        } catch (e: Exception) { toast("Couldn't delete: ${e.message}") }
+        } catch (e: Exception) { toast(tr("Couldn't delete: %s").format(e.message?.let { tr(it) })) }
         downloads.remove(dl); dlChanged()
     }
 
@@ -2663,20 +2694,20 @@ class MainActivity : Activity() {
         val labels = mutableListOf<String>()
         val acts = mutableListOf<() -> Unit>()
         if (dl.state == DlItem.DONE) {
-            labels += "Open"; acts += { openDl(dl) }
-            labels += "Share"; acts += { shareDl(dl) }
+            labels += tr("Open"); acts += { openDl(dl) }
+            labels += tr("Share"); acts += { shareDl(dl) }
         }
         if (dl.state == DlItem.FAILED || dl.state == DlItem.CANCELED) {
-            labels += "Retry"; acts += { startDownload(dl.url, null, null, dl.mime.ifEmpty { null }, dl.referer, dl) }
+            labels += tr("Retry"); acts += { startDownload(dl.url, null, null, dl.mime.ifEmpty { null }, dl.referer, dl) }
         }
-        if (dl.url.startsWith("http")) { labels += "Copy link"; acts += { copyText(dl.url) } }
-        if (dl.state != DlItem.RUNNING) { labels += "Remove from list"; acts += { downloads.remove(dl); dlChanged() } }
+        if (dl.url.startsWith("http")) { labels += tr("Copy link"); acts += { copyText(dl.url) } }
+        if (dl.state != DlItem.RUNNING) { labels += tr("Remove from list"); acts += { downloads.remove(dl); dlChanged() } }
         if (dl.state == DlItem.DONE) {
-            labels += "Delete file"
+            labels += tr("Delete file")
             acts += {
-                AlertDialog.Builder(this).setMessage("Delete ${dl.name} from your phone?")
-                    .setPositiveButton("Delete") { _, _ -> deleteDlFile(dl) }
-                    .setNegativeButton("Cancel", null).showT()
+                AlertDialog.Builder(this).setMessage(tr("Delete %s from your phone?").format(dl.name))
+                    .setPositiveButton(tr("Delete")) { _, _ -> deleteDlFile(dl) }
+                    .setNegativeButton(tr("Cancel"), null).showT()
             }
         }
         if (labels.isEmpty()) return
@@ -2696,16 +2727,16 @@ class MainActivity : Activity() {
             setOnClickListener { d.dismiss() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         head.addView(TextView(this).apply {
-            text = "Downloads"; textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setTextColor(C_TEXT)
+            text = tr("Downloads"); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setTextColor(C_TEXT)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(this).apply {
-            text = "Clear"; textSize = 14f; setTextColor(C_ACCENT)
+            text = tr("Clear"); textSize = 14f; setTextColor(C_ACCENT)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
-                    .setMessage("Remove finished downloads from this list? The files stay on your phone.")
-                    .setPositiveButton("Clear") { _, _ -> downloads.clearFinished(); dlChanged() }
-                    .setNegativeButton("Cancel", null).showT()
+                    .setMessage(tr("Remove finished downloads from this list? The files stay on your phone."))
+                    .setPositiveButton(tr("Clear")) { _, _ -> downloads.clearFinished(); dlChanged() }
+                    .setNegativeButton(tr("Cancel"), null).showT()
             }
         })
         root.addView(head)
@@ -2720,7 +2751,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             if (downloads.items.isEmpty()) {
                 list.addView(TextView(this).apply {
-                    text = "No downloads yet.\nFiles you download or images you save appear here."
+                    text = tr("No downloads yet.\nFiles you download or images you save appear here.")
                     textSize = 14f; setTextColor(C_MUTED); gravity = Gravity.CENTER
                     setPadding(dp(20), dp(60), dp(20), 0)
                 })
@@ -2737,7 +2768,7 @@ class MainActivity : Activity() {
                     setOnLongClickListener { dlMenu(dl); true }
                 }
                 row.addView(TextView(this).apply {
-                    text = dl.name.substringAfterLast('.', "").take(4).uppercase().ifEmpty { "FILE" }
+                    text = dl.name.substringAfterLast('.', "").take(4).uppercase().ifEmpty { tr("FILE") }
                     textSize = 11f; typeface = Typeface.DEFAULT_BOLD; setTextColor(C_ICE); gravity = Gravity.CENTER
                     background = GradientDrawable().apply {
                         cornerRadius = dp(10).toFloat(); setColor(C_TILE); setStroke(dp(1), C_EDGE)
@@ -2754,8 +2785,8 @@ class MainActivity : Activity() {
                         if (dl.size > 0) "${fmtSize(dl.done)} / ${fmtSize(dl.size)} · ${(dl.done * 100 / dl.size).coerceIn(0, 100)}%"
                         else fmtSize(dl.done)
                     DlItem.DONE -> "${fmtSize(dl.size)} · $date · ${dl.where}"
-                    DlItem.CANCELED -> "Canceled · $date"
-                    else -> "Failed: ${dl.note} · $date"
+                    DlItem.CANCELED -> tr("Canceled · %s").format(date)
+                    else -> tr("Failed: %s · %s").format(tr(dl.note), date)
                 }
                 col.addView(TextView(this).apply {
                     text = sub; textSize = 12f; setPadding(0, dp(2), 0, 0)
@@ -2796,7 +2827,7 @@ class MainActivity : Activity() {
         val t = current
         if (t == null || t.isHome) { toast("Open a page first"); return }
         AlertDialog.Builder(this)
-            .setItems(arrayOf("Screenshot", "Full page", "Partial (crop)")) { _, w ->
+            .setItems(arrayOf(tr("Screenshot"), tr("Full page"), tr("Partial (crop)"))) { _, w ->
                 if (w == 1) { fullPageScreenshot(); return@setItems }
                 handler.postDelayed({
                     val bmp = captureWeb(t.web)
@@ -2812,10 +2843,10 @@ class MainActivity : Activity() {
             try {
                 val sv = saveToStore(name, "image/png", true) { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
                 logSaved(name, "image/png", sv)
-                toastUi("Saved to ${sv.where}")
+                toastUi(tr("Saved to %s").format(sv.where))
                 showShotPreview(shotThumb(bmp))
             } catch (e: Exception) {
-                toastUi("Save failed: ${e.message}")
+                toastUi(tr("Save failed: %s").format(e.message?.let { tr(it) }))
             }
         }.start()
     }
@@ -2824,7 +2855,7 @@ class MainActivity : Activity() {
         val dlg = Dialog(this, android.R.style.Theme_Material_NoActionBar)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         col.addView(TextView(this).apply {
-            text = "Drag corners/edges to resize, inside to move"
+            text = tr("Drag corners/edges to resize, inside to move")
             setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8))
         })
@@ -2832,7 +2863,7 @@ class MainActivity : Activity() {
         col.addView(cv, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun b(label: String, a: () -> Unit) = TextView(this).apply {
-            text = label; textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = tr(label); textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setOnClickListener { a() }
         }.also { row.addView(it, LinearLayout.LayoutParams(0, dp(56), 1f)) }
         b("Cancel") { dlg.dismiss() }
@@ -2912,7 +2943,7 @@ class MainActivity : Activity() {
 
     private fun profileSpinner(selected: String): Spinner {
         val ids = listOf("", "main") + profiles.items.map { it.id }
-        val names = listOf("Profile: current tab", "Profile: ${profiles.mainName}") + profiles.items.map { "Profile: ${it.name}" }
+        val names = listOf(tr("Profile: current tab"), tr("Profile: %s").format(profiles.mainName)) + profiles.items.map { tr("Profile: %s").format(it.name) }
         return Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
             setSelection(ids.indexOf(selected).coerceAtLeast(0))
@@ -2924,8 +2955,8 @@ class MainActivity : Activity() {
     /** Long-press on + in the tab list. */
     private fun newTabInProfile(afterPick: () -> Unit) {
         val ids = listOf("") + profiles.items.map { it.id }
-        val names = listOf(profiles.mainName) + profiles.items.map { it.name } + "+ New profile…"
-        AlertDialog.Builder(this).setTitle("New tab in…")
+        val names = listOf(tr(profiles.mainName)) + profiles.items.map { it.name } + tr("+ New profile…")
+        AlertDialog.Builder(this).setTitle(tr("New tab in…"))
             .setItems(names.toTypedArray()) { _, i ->
                 if (i == names.size - 1) { addProfile(); return@setItems }
                 captureThumb(); afterPick(); openTab(homeUrl(), profile = ids[i])
@@ -2940,10 +2971,10 @@ class MainActivity : Activity() {
         val cur = current?.profile.orEmpty()
         val ids = ArrayList<String>()
         val names = ArrayList<String>()
-        if (cur.isNotEmpty()) { ids += ""; names += "Reopen this page in ${profiles.mainName}" }
-        profiles.items.filter { it.id != cur }.forEach { ids += it.id; names += "Reopen this page in ${it.name}" }
-        names += "Manage profiles…"
-        AlertDialog.Builder(this).setTitle("Profile: ${profiles.nameOf(cur)}")
+        if (cur.isNotEmpty()) { ids += ""; names += tr("Reopen this page in %s").format(tr(profiles.mainName)) }
+        profiles.items.filter { it.id != cur }.forEach { ids += it.id; names += tr("Reopen this page in %s").format(it.name) }
+        names += tr("Manage profiles…")
+        AlertDialog.Builder(this).setTitle(tr("Profile: %s").format(profiles.nameOf(cur)))
             .setItems(names.toTypedArray()) { _, i ->
                 if (i == names.size - 1) openSettings("profiles") else reopenIn(ids[i])
             }.showT()
@@ -2964,39 +2995,39 @@ class MainActivity : Activity() {
             return
         }
         val input = EditText(this).apply {
-            setSingleLine(); hint = "Name, e.g. Alt"
+            setSingleLine(); hint = tr("Name, e.g. Alt")
             setPadding(dp(24), dp(14), dp(24), dp(10))
         }
-        AlertDialog.Builder(this).setTitle("New profile").setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
+        AlertDialog.Builder(this).setTitle(tr("New profile")).setView(input)
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Create")) { _, _ ->
                 val n = input.text.toString().trim().take(16)
                 if (n.isEmpty()) return@setPositiveButton
                 if (profiles.nameTaken(n)) { toast("That name is taken"); return@setPositiveButton }
                 profiles.add(n)
-                toast("Profile \"$n\" created. Long-press + in the tab list to open a tab in it")
+                toast(tr("Profile \"%s\" created. Long-press + in the tab list to open a tab in it").format(n))
                 refreshSettings()
             }.showT()
     }
 
     fun profileOptions(p: BrowserProfile) {
         AlertDialog.Builder(this).setTitle(p.name)
-            .setItems(arrayOf("Rename", "Change color", "Delete and wipe its logins")) { _, w ->
+            .setItems(arrayOf(tr("Rename"), tr("Change color"), tr("Delete and wipe its logins"))) { _, w ->
                 if (w == 1) colorDialog("Profile color", p.color) { p.color = it; profiles.save(); refreshSettings() }
                 else if (w == 0) {
                     val input = EditText(this).apply {
                         setSingleLine(); setText(p.name)
                         setPadding(dp(24), dp(14), dp(24), dp(10))
                     }
-                    AlertDialog.Builder(this).setTitle("Rename profile").setView(input)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Save") { _, _ ->
+                    AlertDialog.Builder(this).setTitle(tr("Rename profile")).setView(input)
+                        .setNegativeButton(tr("Cancel"), null)
+                        .setPositiveButton(tr("Save")) { _, _ ->
                             val n = input.text.toString().trim().take(16)
                             if (n.isEmpty()) return@setPositiveButton
                             if (profiles.nameTaken(n, p.id)) { toast("That name is taken"); return@setPositiveButton }
                             p.name = n; profiles.save(); refreshSettings()
                         }.showT()
-                } else confirm("Delete profile \"${p.name}\"? Its tabs are closed and every login in it is wiped.", "Delete") {
+                } else confirm(tr("Delete profile \"%s\"? Its tabs are closed and every login in it is wiped.").format(p.name), "Delete") {
                     tabs.filter { it.profile == p.id }.forEach { closeTab(it) }
                     profiles.remove(p)
                     if (tryWipe(p.id)) toast("Profile deleted")
@@ -3014,16 +3045,16 @@ class MainActivity : Activity() {
     /** Main is renamable and recolorable like any other profile. */
     fun mainOptions() {
         AlertDialog.Builder(this).setTitle(profiles.mainName)
-            .setItems(arrayOf("Rename", "Change color")) { _, w ->
+            .setItems(arrayOf(tr("Rename"), tr("Change color"))) { _, w ->
                 if (w == 1) colorDialog("Main color", profiles.mainColor) { profiles.recolorMain(it); refreshSettings() }
                 else {
                     val input = EditText(this).apply {
                         setSingleLine(); setText(profiles.mainName)
                         setPadding(dp(24), dp(14), dp(24), dp(10))
                     }
-                    AlertDialog.Builder(this).setTitle("Rename Main").setView(input)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Save") { _, _ ->
+                    AlertDialog.Builder(this).setTitle(tr("Rename Main")).setView(input)
+                        .setNegativeButton(tr("Cancel"), null)
+                        .setPositiveButton(tr("Save")) { _, _ ->
                             val n = input.text.toString().trim().take(16)
                             if (n.isEmpty()) return@setPositiveButton
                             if (profiles.nameTaken(n, "")) { toast("That name is taken"); return@setPositiveButton }
@@ -3158,9 +3189,9 @@ class MainActivity : Activity() {
     }
 
     fun confirmExit() {
-        AlertDialog.Builder(this).setMessage("Exit Gz Browser?")
-            .setPositiveButton("Exit") { _, _ -> finishAndRemoveTask() }
-            .setNegativeButton("Cancel", null).showT()
+        AlertDialog.Builder(this).setMessage(tr("Exit Gz Browser?"))
+            .setPositiveButton(tr("Exit")) { _, _ -> finishAndRemoveTask() }
+            .setNegativeButton(tr("Cancel"), null).showT()
     }
 
     private fun scrollPage(toTop: Boolean) {
@@ -3173,7 +3204,7 @@ class MainActivity : Activity() {
         val t = current ?: return
         if (t.isHome) { toast("Open a page first"); return }
         val input = EditText(this).apply {
-            setSingleLine(); hint = "Find in page"; setText(lastFind)
+            setSingleLine(); hint = tr("Find in page"); setText(lastFind)
             setPadding(dp(24), dp(14), dp(24), dp(10))
         }
         fun go(forward: Boolean) {
@@ -3182,19 +3213,19 @@ class MainActivity : Activity() {
             if (q != lastFind || findTab !== t) { lastFind = q; findTab = t; t.web.findAllAsync(q) }
             else t.web.findNext(forward)
         }
-        AlertDialog.Builder(this).setTitle("Find in page").setView(input)
-            .setPositiveButton("Find / next") { _, _ -> go(true) }
-            .setNeutralButton("Previous") { _, _ -> go(false) }
-            .setNegativeButton("Close") { _, _ -> t.web.clearMatches(); findTab = null }
+        AlertDialog.Builder(this).setTitle(tr("Find in page")).setView(input)
+            .setPositiveButton(tr("Find / next")) { _, _ -> go(true) }
+            .setNeutralButton(tr("Previous")) { _, _ -> go(false) }
+            .setNegativeButton(tr("Close")) { _, _ -> t.web.clearMatches(); findTab = null }
             .showT()
     }
 
     fun chooseGestureAction(g: GestureMap.G) {
         val curKey = gestureAction(g.key)
-        val names = GestureMap.ACTIONS.map { it.second } + "Open a bookmark / link…"
+        val names = GestureMap.ACTIONS.map { tr(it.second) } + tr("Open a bookmark / link…")
         val cur = if (curKey.startsWith(GestureMap.BM)) GestureMap.ACTIONS.size
                   else GestureMap.ACTIONS.indexOfFirst { it.first == curKey }.coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle(g.label)
+        AlertDialog.Builder(this).setTitle(tr(g.label))
             .setSingleChoiceItems(names.toTypedArray(), cur) { d, i ->
                 d.dismiss()
                 if (i < GestureMap.ACTIONS.size) {
@@ -3205,8 +3236,8 @@ class MainActivity : Activity() {
                 }
                 val cands = linkCandidates()
                 if (cands.isEmpty()) { toast("Add a bookmark bubble first (or open a page)"); return@setSingleChoiceItems }
-                AlertDialog.Builder(this).setTitle("Open which link?")
-                    .setItems(cands.map { it.label }.toTypedArray()) { _, j ->
+                AlertDialog.Builder(this).setTitle(tr("Open which link?"))
+                    .setItems(cands.map { tr(it.label) }.toTypedArray()) { _, j ->
                         val c = cands[j]
                         prefs.edit().putString("gest_${g.key}", GestureMap.bmAction(c.label, c.url)).apply()
                         ensureDrawerReachable()
@@ -3218,8 +3249,8 @@ class MainActivity : Activity() {
     fun chooseEdgeWidth() {
         val opts = intArrayOf(12, 16, 20, 28, 36, 48)
         val cur = opts.indexOf(prefs.getInt("gest_edge_dp", 20)).coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("Edge swipe width")
-            .setSingleChoiceItems(opts.map { "$it dp" }.toTypedArray(), cur) { d, i ->
+        AlertDialog.Builder(this).setTitle(tr("Edge swipe width"))
+            .setSingleChoiceItems(opts.map { tr("%s dp").format(it) }.toTypedArray(), cur) { d, i ->
                 prefs.edit().putInt("gest_edge_dp", opts[i]).apply()
                 applyGestureExclusion(); d.dismiss(); refreshSettings()
             }.showT()
@@ -3231,7 +3262,7 @@ class MainActivity : Activity() {
         val set = HashSet(gestureOffHosts())
         if (!set.remove(h)) set.add(h)
         prefs.edit().putStringSet("gest_off_hosts", set).apply()
-        toast("Gestures ${if (set.contains(h)) "OFF" else "ON"} for $h")
+        toast(if (set.contains(h)) tr("Gestures OFF for %s").format(h) else tr("Gestures ON for %s").format(h))
         refreshSettings()
     }
 
@@ -3284,7 +3315,7 @@ class MainActivity : Activity() {
                 else importBookmarks(String(bytes))
             }
         } catch (e: Exception) {
-            toast("Failed: ${e.message}")
+            toast(tr("Failed: %s").format(e.message?.let { tr(it) }))
         }
     }
 
@@ -3386,16 +3417,16 @@ class MainActivity : Activity() {
                     dlg?.dismiss(); reTheme()
                 }
             }
-            row.addView(TextView(this).apply { text = p.name; textSize = 16f; setTextColor(p.text) },
+            row.addView(TextView(this).apply { text = tr(p.name); textSize = 16f; setTextColor(p.text) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             for (c in intArrayOf(p.surface, p.border, p.accent)) {
                 row.addView(circle(c, 20, p.ice, 1).also { (it.layoutParams as LinearLayout.LayoutParams).setMargins(dp(4), 0, 0, 0) })
             }
             box.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(4)) })
         }
-        dlg = AlertDialog.Builder(this).setTitle("Color theme")
+        dlg = AlertDialog.Builder(this).setTitle(tr("Color theme"))
             .setView(ScrollView(this).apply { addView(box) })
-            .setNegativeButton("Close", null).create()
+            .setNegativeButton(tr("Close"), null).create()
         dlg.show(); styleDlg(dlg)
     }
 
@@ -3523,7 +3554,7 @@ class MainActivity : Activity() {
     }
 
     private fun sectionTitle(t: String) = TextView(this).apply {
-        text = t.uppercase(); textSize = 12f; setTextColor(C_MUTED); typeface = Typeface.DEFAULT_BOLD
+        text = tr(t).uppercase(); textSize = 12f; setTextColor(C_MUTED); typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.06f
         setPadding(0, dp(8), 0, dp(12))
     }
@@ -3557,9 +3588,9 @@ class MainActivity : Activity() {
         head.addView(logo, LinearLayout.LayoutParams(dp(44), dp(44)))
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         titles.addView(TextView(this).apply {
-            text = "Gz Browser"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(C_TEXT)
+            text = tr("Gz Browser"); textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(C_TEXT)
         })
-        titles.addView(TextView(this).apply { text = "Game browser"; textSize = 12f; setTextColor(C_MUTED) })
+        titles.addView(TextView(this).apply { text = tr("Game browser"); textSize = 12f; setTextColor(C_MUTED) })
         head.addView(titles)
         homeBox.addView(head)
 
@@ -3570,7 +3601,7 @@ class MainActivity : Activity() {
             val host = hostOf(sc.url).ifEmpty { null }
             tiles += tile(sc.name, sc.name.take(1).uppercase(), host, { openIn(sc.url, sc.profile) }, { shortcutMenu(sc) })
         }
-        tiles += tile("Add", "+", null, { editShortcut(null) }, null)
+        tiles += tile(tr("Add"), "+", null, { editShortcut(null) }, null)
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tiles.chunked(4).forEach { rowTiles ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(16)) }
@@ -3700,7 +3731,7 @@ class MainActivity : Activity() {
     }
 
     private fun shortcutMenu(sc: Shortcut) {
-        AlertDialog.Builder(this).setItems(arrayOf("Edit", "Delete")) { _, w ->
+        AlertDialog.Builder(this).setItems(arrayOf(tr("Edit"), tr("Delete"))) { _, w ->
             if (w == 0) editShortcut(sc)
             else { shortcuts.items.remove(sc); shortcuts.save(); refreshHome() }
         }.showT()
@@ -3710,18 +3741,18 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         val cur = visibleUrl()
         val name = EditText(this).apply {
-            hint = "Name"; setSingleLine()
+            hint = tr("Name"); setSingleLine()
             setText(existing?.name ?: if (cur != null) hostOf(cur) else "")
         }
-        val url = EditText(this).apply { hint = "URL"; setSingleLine(); setText(existing?.url ?: cur.orEmpty()) }
+        val url = EditText(this).apply { hint = tr("URL"); setSingleLine(); setText(existing?.url ?: cur.orEmpty()) }
         box.addView(name); box.addView(url)
         val profSpin = if (profiles.items.isNotEmpty()) profileSpinner(existing?.profile.orEmpty()) else null
         profSpin?.let { box.addView(it) }
         AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "Add shortcut" else "Edit shortcut")
+            .setTitle(if (existing == null) tr("Add shortcut") else tr("Edit shortcut"))
             .setView(box)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Save")) { _, _ ->
                 val raw = url.text.toString().trim()
                 if (raw.isEmpty()) return@setPositiveButton
                 val u = UrlGate.sanitize(raw, gamesDir()) ?: run {
@@ -3853,7 +3884,7 @@ class MainActivity : Activity() {
 
     private fun shotCopied(s: FullShot, result: Int, actual: Int, off: Int, rows: Int) {
         try {
-            if (result != PixelCopy.SUCCESS) { shotFinish(s, "screen copy failed ($result)"); return }
+            if (result != PixelCopy.SUCCESS) { shotFinish(s, tr("screen copy failed (%s)").format(result)); return }
             s.canvas.drawBitmap(s.frame, Rect(0, off, s.vw, off + rows), Rect(0, s.y, s.vw, s.y + rows), null)
             s.filled = s.y + rows
             if (s.filled >= s.total || actual < s.y) shotFinish(s, null)
@@ -3874,7 +3905,7 @@ class MainActivity : Activity() {
         s.frame.recycle()
         if (err != null || s.filled <= 0) {
             s.out.recycle()
-            toast("Full page failed: ${err ?: "nothing captured"}")
+            toast(tr("Full page failed: %s").format(err?.let { tr(it) } ?: tr("nothing captured")))
             return
         }
         val bmp = if (s.filled < s.total) Bitmap.createBitmap(s.out, 0, 0, s.vw, s.filled) else s.out
@@ -3883,10 +3914,10 @@ class MainActivity : Activity() {
             try {
                 val sv = saveToStore(name, "image/png", true) { o -> bmp.compress(Bitmap.CompressFormat.PNG, 100, o) }
                 logSaved(name, "image/png", sv)
-                toastUi("Saved full page to ${sv.where}")
+                toastUi(tr("Saved full page to %s").format(sv.where))
                 showShotPreview(shotThumb(bmp))
             } catch (e: Throwable) {
-                toastUi("Full page failed: ${e.message ?: "out of memory"}")
+                toastUi(tr("Full page failed: %s").format(e.message?.let { tr(it) } ?: tr("out of memory")))
             }
         }.start()
     }

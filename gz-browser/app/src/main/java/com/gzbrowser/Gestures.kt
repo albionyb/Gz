@@ -59,8 +59,8 @@ object GestureMap {
     fun bmUrl(action: String) = action.substringAfter('\u0001', "")
 
     fun label(action: String): String =
-        if (action.startsWith(BM)) "Bookmark: " + bmLabel(action).ifBlank { bmUrl(action) }
-        else ACTIONS.firstOrNull { it.first == action }?.second ?: "Nothing"
+        if (action.startsWith(BM)) L10n.tr("Bookmark: %s").format(bmLabel(action).ifBlank { bmUrl(action) })
+        else L10n.tr(ACTIONS.firstOrNull { it.first == action }?.second ?: "Nothing")
 }
 
 /**

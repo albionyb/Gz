@@ -100,7 +100,7 @@ internal fun MainActivity.showDrops() {
     bar.addView(toggleAdd)
 
     val empty = TextView(this).apply {
-        text = "Add an item, then tap a chest after each fight."
+        text = tr("Add an item, then tap a chest after each fight.")
         textSize = 13f; setTextColor(C_MUTED); setPadding(0, dp(10), 0, dp(4))
     }
     val pager = SnapHScroll(this)
@@ -137,11 +137,11 @@ internal fun MainActivity.showDrops() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(6), dp(8), dp(6), dp(6))
             background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(fill); setStroke(dp(1), stroke) }
-            contentDescription = label
+            contentDescription = tr(label)
         }
         val chest = ChestView(this, sparkly)
         col.addView(chest, LinearLayout.LayoutParams(dp(60), dp(60)))
-        col.addView(TextView(this).apply { text = label; textSize = 10f; setTextColor(C_MUTED); gravity = Gravity.CENTER })
+        col.addView(TextView(this).apply { text = tr(label); textSize = 10f; setTextColor(C_MUTED); gravity = Gravity.CENTER })
         col.setOnClickListener { onTap(chest) }
         return col
     }
@@ -160,11 +160,11 @@ internal fun MainActivity.showDrops() {
         head.addView(TextView(this).apply {
             text = "⋮"; textSize = 20f; setTextColor(C_MUTED); gravity = Gravity.CENTER
             setOnClickListener {
-                AlertDialog.Builder(this@showDrops).setItems(arrayOf("Rename", "Delete")) { _, w ->
+                AlertDialog.Builder(this@showDrops).setItems(arrayOf(tr("Rename"), tr("Delete"))) { _, w ->
                     if (w == 0) renameDrop(d) { rebuild() }
-                    else AlertDialog.Builder(this@showDrops).setMessage("Delete \"${d.name}\"?")
-                        .setPositiveButton("Delete") { _, _ -> drops.items.remove(d); drops.save(); rebuild() }
-                        .setNegativeButton("Cancel", null).showT()
+                    else AlertDialog.Builder(this@showDrops).setMessage(tr("Delete \"%s\"?").format(d.name))
+                        .setPositiveButton(tr("Delete")) { _, _ -> drops.items.remove(d); drops.save(); rebuild() }
+                        .setNegativeButton(tr("Cancel"), null).showT()
                 }.showT()
             }
         }, LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -173,19 +173,19 @@ internal fun MainActivity.showDrops() {
         val big = TextView(this).apply { textSize = 44f; setTextColor(C_ACCENT); typeface = Typeface.DEFAULT_BOLD }
         val meta = TextView(this).apply { textSize = 14f; setTextColor(C_TEXT); setPadding(0, dp(6), 0, dp(10)) }
         val undo = TextView(this).apply {
-            text = "Undo last"; textSize = 13f; setTextColor(C_MUTED); setPadding(0, dp(10), dp(12), dp(2))
+            text = tr("Undo last"); textSize = 13f; setTextColor(C_MUTED); setPadding(0, dp(10), dp(12), dp(2))
         }
         // Refresh in place (no rebuild) so the chest animation keeps playing
         fun refresh() {
             big.text = "${d.since}"
-            meta.text = if (d.drops == 0) "No drops yet · ${d.fights} fights"
-            else "${d.drops} drop${if (d.drops == 1) "" else "s"} · avg ${String.format(Locale.US, "%.1f", d.average)} fights per drop"
+            meta.text = if (d.drops == 0) tr("No drops yet · %s fights").format(d.fights)
+            else tr("%s drop(s) · avg %s fights per drop").format(d.drops, String.format(Locale.US, "%.1f", d.average))
             undo.visibility = if (d.log.isEmpty()) View.INVISIBLE else View.VISIBLE
         }
         undo.setOnClickListener { d.log = d.log.dropLast(1); drops.save(); refresh() }
 
         card.addView(big)
-        card.addView(TextView(this).apply { text = "fights since last drop"; textSize = 12f; setTextColor(C_MUTED) })
+        card.addView(TextView(this).apply { text = tr("fights since last drop"); textSize = 12f; setTextColor(C_MUTED) })
         card.addView(meta)
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btns.addView(chestButton("No drop", false, C_SURFACE, C_BORDER) { it.shake(); d.log += "0"; drops.save(); refresh() },
@@ -207,7 +207,7 @@ internal fun MainActivity.showDrops() {
         pager.visibility = if (none) View.GONE else View.VISIBLE
         bar.visibility = if (none) View.GONE else View.VISIBLE
         addRow.visibility = if (none || addOpen) View.VISIBLE else View.GONE
-        toggleAdd.text = if (addOpen) "Hide" else "+ Add item"
+        toggleAdd.text = if (addOpen) tr("Hide") else tr("+ Add item")
         paintDots()
         pager.post { sizeCards() }
     }
@@ -240,9 +240,9 @@ internal fun MainActivity.renameDrop(d: DropItem, done: () -> Unit) {
     val et = uiEdit("Item name").apply { setText(d.name); setSelection(d.name.length) }
     val wrap = LinearLayout(this).apply { setPadding(dp(20), dp(16), dp(20), 0); addView(et, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     AlertDialog.Builder(this).setView(wrap)
-        .setPositiveButton("Save") { _, _ ->
+        .setPositiveButton(tr("Save")) { _, _ ->
             val t = et.text.toString().trim()
             if (t.isNotEmpty()) { d.name = t; drops.save(); done() }
         }
-        .setNegativeButton("Cancel", null).showT()
+        .setNegativeButton(tr("Cancel"), null).showT()
 }

@@ -105,7 +105,7 @@ internal fun MainActivity.setupEdgeHandle() {
         background = GradientDrawable().apply {
             setColor(0xDD13294B.toInt()); setStroke(dp(1), 0xAAFFFFFF.toInt()); cornerRadius = dp(10).toFloat()
         }
-        contentDescription = "Edge drawer"
+        contentDescription = tr("Edge drawer")
         visibility = View.GONE
         addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             if (android.os.Build.VERSION.SDK_INT >= 29) v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, v.width, v.height))
@@ -180,9 +180,9 @@ internal fun MainActivity.showEdgeDrawer() {
         r.gravity = Gravity.CENTER_VERTICAL
         r.setPadding(dp(12), 0, dp(12), 0)
         r.setOnClickListener { dismissEdgeDrawer(); action() }
-        r.addView(TextView(this).apply { text = label; textSize = 15f; setTextColor(C_TEXT) }, LinearLayout.LayoutParams(0, -2, 1f))
+        r.addView(TextView(this).apply { text = tr(label); textSize = 15f; setTextColor(C_TEXT) }, LinearLayout.LayoutParams(0, -2, 1f))
         if (state != null) {
-            r.addView(TextView(this).apply { text = state; textSize = 13f; setTextColor(if (state == "On") C_ACCENT else C_MUTED) })
+            r.addView(TextView(this).apply { text = state?.let { tr(it) }; textSize = 13f; setTextColor(if (state == "On") C_ACCENT else C_MUTED) })
         }
         card.addView(r, LinearLayout.LayoutParams(-1, dp(48)))
     }
@@ -232,16 +232,16 @@ internal fun MainActivity.ensureDrawerReachable() {
     }
 }
 
-internal fun MainActivity.drawerModeLabel(): String = when (drawerMode()) {
+internal fun MainActivity.drawerModeLabel(): String = tr(when (drawerMode()) {
     "always" -> "Always show"
     "hidden" -> "Hidden. Open it with a gesture"
     else -> "Auto: only in full screen"
-}
+})
 
 internal fun MainActivity.chooseDrawerMode() {
-    val names = arrayOf("Auto (only in full screen)", "Always show", "Hidden (open with a gesture)")
+    val names = arrayOf(tr("Auto (only in full screen)"), tr("Always show"), tr("Hidden (open with a gesture)"))
     val keys = arrayOf("auto", "always", "hidden")
-    AlertDialog.Builder(this).setTitle("Edge drawer handle")
+    AlertDialog.Builder(this).setTitle(tr("Edge drawer handle"))
         .setSingleChoiceItems(names, keys.indexOf(drawerMode()).coerceAtLeast(0)) { d, i ->
             d.dismiss()
             if (keys[i] == "hidden" && !hasDrawerGesture()) { pickDrawerGesture(); return@setSingleChoiceItems }
@@ -251,11 +251,11 @@ internal fun MainActivity.chooseDrawerMode() {
 }
 
 private fun MainActivity.pickDrawerGesture() {
-    AlertDialog.Builder(this).setTitle("Pick a gesture that opens the drawer")
-        .setItems(GestureMap.GESTURES.map { it.label }.toTypedArray()) { _, i ->
+    AlertDialog.Builder(this).setTitle(tr("Pick a gesture that opens the drawer"))
+        .setItems(GestureMap.GESTURES.map { tr(it.label) }.toTypedArray()) { _, i ->
             prefs.edit().putString("gest_${GestureMap.GESTURES[i].key}", "drawer")
                 .putBoolean("gestures_on", true).putString("drawer_mode", "hidden").apply()
             applyGestureExclusion(); updateChrome(); refreshSettings()
         }
-        .setNegativeButton("Cancel", null).showT()
+        .setNegativeButton(tr("Cancel"), null).showT()
 }

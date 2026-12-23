@@ -120,7 +120,7 @@ internal fun MainActivity.showSpark() {
 
     fun labeled(label: String, e: EditText): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        addView(TextView(context).apply { text = label; textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(10), 0, dp(4)) })
+        addView(TextView(context).apply { text = tr(label); textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(10), 0, dp(4)) })
         addView(e, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     fun saved(k: String, def: String) = prefs.getString(k, def) ?: def
@@ -138,7 +138,7 @@ internal fun MainActivity.showSpark() {
     box.addView(labeled("Other draws (anything else saved)", eOther))
     box.addView(labeled("Spark target (draws)", eTarget))
     box.addView(TextView(this).apply {
-        text = "300 crystals = 1 draw. 300 draws = 1 spark."; textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(8), 0, dp(4))
+        text = tr("300 crystals = 1 draw. 300 draws = 1 spark."); textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(8), 0, dp(4))
     })
 
     val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -147,7 +147,7 @@ internal fun MainActivity.showSpark() {
     fun num(e: EditText): Long = e.text.toString().trim().toLongOrNull()?.coerceIn(0L, 100_000_000L) ?: 0L
     fun statRow(label: String, value: String) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(9), 0, dp(9)) }
-        r.addView(TextView(this).apply { text = label; textSize = 14f; setTextColor(C_TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(this).apply { text = tr(label); textSize = 14f; setTextColor(C_TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(this).apply { text = value; textSize = 14f; setTextColor(C_TEXT); typeface = Typeface.DEFAULT_BOLD })
         rows.addView(r)
         rows.addView(View(this).apply { setBackgroundColor(C_DIV) }, LinearLayout.LayoutParams(-1, dp(1)))
@@ -165,14 +165,14 @@ internal fun MainActivity.showSpark() {
         val need = if (total >= target) 0L else target - total
         val cryNeed = if (need == 0L) 0L else (need * 300 - spare).coerceAtLeast(0L)
         val done = total >= target
-        banner.text = if (done) "SPARK COMPLETE!" else "Spark in progress"
+        banner.text = if (done) tr("SPARK COMPLETE!") else tr("Spark in progress")
         if (done) startRainbow() else { stopRainbow(); banner.setTextColor(C_ACCENT) }
-        big.text = "$total / $target draws"
+        big.text = tr("%s / %s draws").format(total, target)
         bar.progress = (minOf(total, target) * 1000L / target).toInt()
-        sub.text = if (done) "$sparks spark(s) ready. Time to pick your SSR!" else "$need draws to go."
+        sub.text = if (done) tr("%s spark(s) ready. Time to pick your SSR!").format(sparks) else tr("%s draws to go.").format(need)
         rows.removeAllViews()
         statRow("Total draws", "$total")
-        statRow("From crystals", "$fromCry (+$spare crystals spare)")
+        statRow("From crystals", tr("%s (+%s crystals spare)").format(fromCry, spare))
         statRow("From tickets and other", "$tickets")
         statRow("Full sparks you can afford", "$sparks")
         statRow("Draws left after sparks", "$left")

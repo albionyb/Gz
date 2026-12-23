@@ -104,7 +104,7 @@ internal fun MainActivity.refreshSettings() {
 
 internal fun MainActivity.header(parent: LinearLayout, text: String) {
     parent.addView(TextView(this).apply {
-        this.text = text.uppercase(); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+        this.text = tr(text).uppercase(); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.05f
         setTextColor(C_MUTED); setPadding(dp(22), dp(20), dp(16), dp(8))
     })
@@ -134,9 +134,9 @@ internal fun MainActivity.rowBase(parent: LinearLayout, title: String, sub: Stri
         if (click != null) setOnClickListener { click() }
     }
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(C_TEXT) })
+    col.addView(TextView(this).apply { text = tr(title); textSize = 15f; setTextColor(C_TEXT) })
     if (!sub.isNullOrEmpty()) col.addView(TextView(this).apply {
-        text = sub; textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(2), 0, 0)
+        text = tr(sub); textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(2), 0, 0)
     })
     row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     if (trailing != null) row.addView(trailing)
@@ -171,9 +171,9 @@ internal fun MainActivity.sliderRow(parent: LinearLayout, title: String, key: St
         progressTintList = android.content.res.ColorStateList.valueOf(C_ACCENT)
         thumbTintList = android.content.res.ColorStateList.valueOf(C_ICE)
     }
-    label.text = "$title: ${seek.progress + min}%"
+    label.text = tr("%s: %s%%").format(tr(title), seek.progress + min)
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = "$title: ${p + min}%" }
+        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = tr("%s: %s%%").format(tr(title), p + min) }
         override fun onStartTrackingTouch(s: SeekBar) {}
         override fun onStopTrackingTouch(s: SeekBar) {
             prefs.edit().putInt(key, s.progress + min).apply(); onChange()
@@ -185,7 +185,7 @@ internal fun MainActivity.sliderRow(parent: LinearLayout, title: String, key: St
 
 internal fun MainActivity.goSettings(page: String) { settingsPage = page; refreshSettings() }
 
-internal fun MainActivity.settingsTitle(): String = when (settingsPage) {
+internal fun MainActivity.settingsTitle(): String = tr(when (settingsPage) {
     "browsing" -> "Browsing"
     "profiles" -> "Profiles"
     "privacy" -> "Privacy & safety"
@@ -196,7 +196,7 @@ internal fun MainActivity.settingsTitle(): String = when (settingsPage) {
     "backup" -> "Bookmarks & backup"
     "storage" -> "Downloads & storage"
     else -> "Settings"
-}
+})
 
 internal fun MainActivity.buildSettings(d: Dialog): View {
     settingsGroup = null
@@ -237,6 +237,10 @@ internal fun MainActivity.buildSettings(d: Dialog): View {
 /** Top level: a short list of topics, each opening its own page. */
 internal fun MainActivity.settingsHub(list: LinearLayout) {
     header(list, "Browser")
+    actionRow(
+        list, "Language",
+        when (L10n.lang) { "zh" -> "中文"; "ja" -> "日本語"; else -> "English" }
+    ) { chooseLanguage() }
     actionRow(list, "Browsing", "Home page, tabs, zoom, page width") { goSettings("browsing") }
     actionRow(
         list, "Profiles",
@@ -246,26 +250,26 @@ internal fun MainActivity.settingsHub(list: LinearLayout) {
             else -> "${profiles.mainName} + ${profiles.items.joinToString { it.name }}"
         }
     ) { goSettings("profiles") }
-    actionRow(list, "Privacy & safety", "Ad blocking ${if (prefs.getBoolean("block_on", true)) "on" else "off"}, exit guard") { goSettings("privacy") }
+    actionRow(list, "Privacy & safety", tr("Ad blocking %s, exit guard").format(tr(if (prefs.getBoolean("block_on", true)) "on" else "off"))) { goSettings("privacy") }
 
     header(list, "Look & feel")
-    actionRow(list, "Appearance", "${Theme.presets[presetIndex()].name} theme, accent color") { goSettings("appearance") }
+    actionRow(list, "Appearance", tr("%s theme, accent color").format(tr(Theme.presets[presetIndex()].name))) { goSettings("appearance") }
     actionRow(list, "Screen & bars", "Address bar, full screen, orientation") { goSettings("screen") }
-    actionRow(list, "Bubbles & floating buttons", "Bubble row, ${floats.items.size} floating button(s)") { goSettings("buttons") }
+    actionRow(list, "Bubbles & floating buttons", tr("Bubble row, %s floating button(s)").format(floats.items.size)) { goSettings("buttons") }
 
     header(list, "Controls")
     actionRow(list, "Gestures", if (gesturesOn()) "On" else "Off") { goSettings("gestures") }
 
     header(list, "Your data")
     actionRow(list, "Bookmarks & backup", "Export or import a file") { goSettings("backup") }
-    actionRow(list, "Downloads & storage", "HTML picker, ${downloads.items.size} download(s), clear cache and data") { goSettings("storage") }
+    actionRow(list, "Downloads & storage", tr("HTML picker, %s download(s), clear cache and data").format(downloads.items.size)) { goSettings("storage") }
 }
 
 internal fun MainActivity.pageBrowsing(list: LinearLayout) {
     header(list, "Start")
     val homeLabel = when (prefs.getInt("home_mode", 0)) {
         1 -> "Last visited page"
-        2 -> "Custom: ${prefs.getString("home_url", "")}"
+        2 -> tr("Custom: %s").format(prefs.getString("home_url", ""))
         3 -> "Game (Granblue Fantasy)"
         else -> "Home screen"
     }
@@ -293,11 +297,11 @@ internal fun MainActivity.pageProfiles(list: LinearLayout) {
     rowBase(list, profiles.mainName, "Default. Holds the logins you already have", accentDot(profiles.mainColor)) { mainOptions() }
     profiles.items.forEach { p ->
         val n = tabs.count { it.profile == p.id }
-        rowBase(list, p.name, if (n == 0) "No tabs open" else "$n tab(s) open", accentDot(p.color)) { profileOptions(p) }
+        rowBase(list, p.name, if (n == 0) "No tabs open" else tr("%s tab(s) open").format(n), accentDot(p.color)) { profileOptions(p) }
     }
     actionRow(list, "Add profile", "A separate set of logins and site data") { addProfile() }
     list.addView(TextView(this).apply {
-        text = "Long-press + in the tab list to open a tab in a profile. Bookmarks and home shortcuts can be tied to a profile when you edit them."
+        text = tr("Long-press + in the tab list to open a tab in a profile. Bookmarks and home shortcuts can be tied to a profile when you edit them.")
         textSize = 12f; setTextColor(C_MUTED); setPadding(dp(22), dp(12), dp(22), 0)
     })
 }
@@ -314,7 +318,7 @@ internal fun MainActivity.pagePrivacy(list: LinearLayout) {
 internal fun MainActivity.pageAppearance(list: LinearLayout) {
     header(list, "Theme")
     val p = Theme.presets[presetIndex()]
-    rowBase(list, "Color theme", p.name + if (anyCustomColors()) " (customized)" else "", accentDot(p.surface)) { themeDialog() }
+    rowBase(list, "Color theme", if (anyCustomColors()) tr("%s (customized)").format(tr(p.name)) else tr(p.name), accentDot(p.surface)) { themeDialog() }
     val custom = prefs.getInt("theme_accent", 0)
     val accName = if (custom == 0) "Theme default" else
         (Theme.swatches.firstOrNull { it.color == custom }?.name ?: String.format("#%06X", custom and 0xFFFFFF))
@@ -322,7 +326,7 @@ internal fun MainActivity.pageAppearance(list: LinearLayout) {
     header(list, "Custom colors")
     Theme.slots.forEach { sl ->
         val c = prefs.getInt("tc_${sl.key}", 0)
-        rowBase(list, sl.label, if (c == 0) sl.sub else String.format("Custom #%06X", c and 0xFFFFFF), accentDot(themeColorOf(sl.key))) { pickThemeColor(sl) }
+        rowBase(list, sl.label, if (c == 0) sl.sub else String.format(tr("Custom #%06X"), c and 0xFFFFFF), accentDot(themeColorOf(sl.key))) { pickThemeColor(sl) }
     }
     actionRow(list, "Reset all colors", "Back to the chosen theme's own colors") { resetThemeColors() }
 }
@@ -332,9 +336,9 @@ internal fun MainActivity.pageScreen(list: LinearLayout) {
     switchRow(list, "Auto-hide address bar", "Tap the thin line at the top to bring it back", "auto_hide", true) {
         barShown = true; updateChrome(); scheduleHide(); refreshSettings()
     }
-    if (autoHide()) actionRow(list, "Hide after", "${prefs.getInt("hide_delay", 3)} seconds") {
+    if (autoHide()) actionRow(list, "Hide after", tr("%s seconds").format(prefs.getInt("hide_delay", 3))) {
         val opts = intArrayOf(2, 3, 5, 10)
-        AlertDialog.Builder(this).setItems(opts.map { "$it seconds" }.toTypedArray()) { _, i ->
+        AlertDialog.Builder(this).setItems(opts.map { tr("%s seconds").format(it) }.toTypedArray()) { _, i ->
             prefs.edit().putInt("hide_delay", opts[i]).apply(); scheduleHide(); refreshSettings()
         }.showT()
     }
@@ -349,7 +353,7 @@ internal fun MainActivity.pageScreen(list: LinearLayout) {
     header(list, "Screen")
     val orient = when (prefs.getInt("orient", 0)) { 1 -> "Portrait"; 2 -> "Landscape"; else -> "Auto" }
     actionRow(list, "Orientation", orient) {
-        AlertDialog.Builder(this).setItems(arrayOf("Auto", "Portrait", "Landscape")) { _, i ->
+        AlertDialog.Builder(this).setItems(arrayOf(tr("Auto"), tr("Portrait"), tr("Landscape"))) { _, i ->
             prefs.edit().putInt("orient", i).apply(); applyOrientation(); refreshSettings()
         }.showT()
     }
@@ -367,7 +371,7 @@ internal fun MainActivity.pageButtons(list: LinearLayout) {
     switchRow(list, "Show floating buttons", "Drag them anywhere. Lock them so they stay put", "float_show", true) { refreshFloats() }
     sliderRow(list, "All floating buttons: size", "float_scale", 60, 160, 100) { refreshFloats() }
     sliderRow(list, "All floating buttons: opacity", "float_alpha", 0, 100, 100) { refreshFloats() }
-    actionRow(list, "Manage buttons", "${floats.items.size} button(s). Long-press a button on screen to edit it") { floatManager() }
+    actionRow(list, "Manage buttons", tr("%s button(s). Long-press a button on screen to edit it").format(floats.items.size)) { floatManager() }
 }
 
 internal fun MainActivity.pageGestures(list: LinearLayout) {
@@ -379,12 +383,12 @@ internal fun MainActivity.pageGestures(list: LinearLayout) {
     actionRow(
         list, "On this site",
         if (gh.isEmpty()) "Open a website first"
-        else "$gh: gestures are ${if (gestureOffHosts().contains(gh)) "OFF (tap to turn on)" else "on (tap to turn off)"}"
+        else tr("%s: gestures are %s").format(gh, tr(if (gestureOffHosts().contains(gh)) "OFF (tap to turn on)" else "on (tap to turn off)"))
     ) { toggleSiteGestures() }
     header(list, "Gesture area")
     groupFor(list).addView(GestureAreaView(this), LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
-    actionRow(list, "Edge swipe width", "${prefs.getInt("gest_edge_dp", 20)} dp") { chooseEdgeWidth() }
-    rowBase(list, "Split height", "${prefs.getInt("gest_split", 50)}%. Drag the dashed line in the preview", null, null)
+    actionRow(list, "Edge swipe width", tr("%s dp").format(prefs.getInt("gest_edge_dp", 20))) { chooseEdgeWidth() }
+    rowBase(list, "Split height", tr("%s%%. Drag the dashed line in the preview").format(prefs.getInt("gest_split", 50)), null, null)
     var lastGroup = ""
     GestureMap.GESTURES.forEach { g ->
         val grp = when {
@@ -424,7 +428,7 @@ internal fun MainActivity.pageStorage(list: LinearLayout) {
     header(list, "Local files")
     actionRow(list, "HTML file picker", htmlPickerLabel()) { chooseHtmlPicker() }
     header(list, "Downloads")
-    actionRow(list, "Downloads", "${downloads.items.size} file(s) in the list") { showDownloads() }
+    actionRow(list, "Downloads", tr("%s file(s) in the list").format(downloads.items.size)) { showDownloads() }
     header(list, "Clear data")
     actionRow(list, "Clear cache", "Keeps logins and game data") {
         clearCache()
@@ -435,7 +439,7 @@ internal fun MainActivity.pageStorage(list: LinearLayout) {
         list, "Clear this site's data",
         if (ch.isEmpty()) "Open a website first" else if (cp.isEmpty()) ch else "$ch (${profiles.nameOf(cp)})"
     ) {
-        if (ch.isEmpty()) toast("Open a website first") else confirm("Clear all data for $ch? You will be logged out of it.") {
+        if (ch.isEmpty()) toast("Open a website first") else confirm(tr("Clear all data for %s? You will be logged out of it.").format(ch)) {
             clearSite(ch, cp)
         }
     }
@@ -447,9 +451,24 @@ internal fun MainActivity.pageStorage(list: LinearLayout) {
 }
 
 internal fun MainActivity.confirm(msg: String, label: String = "Clear", yes: () -> Unit) {
-    AlertDialog.Builder(this).setMessage(msg)
-        .setPositiveButton(label) { _, _ -> yes() }
-        .setNegativeButton("Cancel", null).showT()
+    AlertDialog.Builder(this).setMessage(tr(msg))
+        .setPositiveButton(tr(label)) { _, _ -> yes() }
+        .setNegativeButton(tr("Cancel"), null).showT()
+}
+
+/** Language names stay in their own language, never translated. */
+internal fun MainActivity.chooseLanguage() {
+    val names = arrayOf("English", "中文", "日本語")
+    val codes = arrayOf("en", "zh", "ja")
+    val checked = codes.indexOf(L10n.lang).coerceAtLeast(0)
+    AlertDialog.Builder(this).setTitle(tr("Language"))
+        .setSingleChoiceItems(names, checked) { dlg, which ->
+            dlg.dismiss()
+            applyLanguage(codes[which])
+            refreshSettings()
+        }
+        .setNegativeButton(tr("Cancel"), null)
+        .showT()
 }
 
 internal fun MainActivity.clearCache() {
@@ -493,17 +512,17 @@ internal fun MainActivity.clearAll() {
 }
 
 internal fun MainActivity.chooseHome() {
-    val names = arrayOf("Home screen", "Last visited page", "Custom URL…", "Game (Granblue Fantasy)")
-    AlertDialog.Builder(this).setTitle("Home page")
+    val names = arrayOf(tr("Home screen"), tr("Last visited page"), tr("Custom URL…"), tr("Game (Granblue Fantasy)"))
+    AlertDialog.Builder(this).setTitle(tr("Home page"))
         .setSingleChoiceItems(names, prefs.getInt("home_mode", 0)) { dlg, which ->
             dlg.dismiss()
             if (which == 2) {
                 val et = EditText(this).apply {
                     hint = "https://…"; setSingleLine(); setText(prefs.getString("home_url", ""))
                 }
-                AlertDialog.Builder(this).setTitle("Custom home page").setView(et)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save") { _, _ ->
+                AlertDialog.Builder(this).setTitle(tr("Custom home page")).setView(et)
+                    .setNegativeButton(tr("Cancel"), null)
+                    .setPositiveButton(tr("Save")) { _, _ ->
                         val raw = et.text.toString().trim()
                         if (raw.isEmpty()) {
                             prefs.edit().putInt("home_mode", 0).putString("home_url", "").apply()
@@ -527,21 +546,21 @@ internal fun MainActivity.chooseHome() {
 internal fun MainActivity.widthDialog() {
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), 0) }
     val seek = SeekBar(this).apply { max = 70; progress = prefs.getInt("width_pct", 100) - 30 }
-    val label = TextView(this).apply { setTextColor(Color.WHITE); text = "Width: ${seek.progress + 30}%" }
+    val label = TextView(this).apply { setTextColor(Color.WHITE); text = tr("Width: %s%%").format(seek.progress + 30) }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = "Width: ${p + 30}%" }
+        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { label.text = tr("Width: %s%%").format(p + 30) }
         override fun onStartTrackingTouch(s: SeekBar) {}
         override fun onStopTrackingTouch(s: SeekBar) {}
     })
     val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-    listOf("Left", "Center", "Right").forEachIndexed { i, n ->
+    listOf(tr("Left"), tr("Center"), tr("Right")).forEachIndexed { i, n ->
         group.addView(RadioButton(this).apply { id = 100 + i; text = n; setTextColor(Color.WHITE) })
     }
     group.check(100 + prefs.getInt("align", 1))
     box.addView(label); box.addView(seek); box.addView(group)
-    AlertDialog.Builder(this).setTitle("Page width").setView(box)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Apply & reload") { _, _ ->
+    AlertDialog.Builder(this).setTitle(tr("Page width")).setView(box)
+        .setNegativeButton(tr("Cancel"), null)
+        .setPositiveButton(tr("Apply & reload")) { _, _ ->
             prefs.edit().putInt("width_pct", seek.progress + 30)
                 .putInt("align", group.checkedRadioButtonId - 100).apply()
             applyWidth(); current?.web?.reload(); refreshSettings()
@@ -566,14 +585,14 @@ internal fun MainActivity.importBookmarks(s: String) {
     }
     val list = clean(parsed)
     fun count(l: List<Bookmark>): Int = l.sumOf { 1 + count(it.children.orEmpty()) }
-    val note = if (dropped > 0) "\n$dropped unsafe link(s) will be skipped." else ""
+    val note = if (dropped > 0) tr("\n%s unsafe link(s) will be skipped.").format(dropped) else ""
     AlertDialog.Builder(this)
-        .setTitle("Replace bookmarks?")
-        .setMessage("Import ${count(list)} bookmark(s) and replace your current ones?$note")
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Import") { _, _ ->
+        .setTitle(tr("Replace bookmarks?"))
+        .setMessage(tr("Import %s bookmark(s) and replace your current ones?%s").format(count(list), note))
+        .setNegativeButton(tr("Cancel"), null)
+        .setPositiveButton(tr("Import")) { _, _ ->
             store.items.clear(); store.items.addAll(list); store.save(); refreshBubbles()
-            toast("Imported ${count(list)} bookmarks")
+            toast(tr("Imported %s bookmarks").format(count(list)))
         }
         .showT()
 }

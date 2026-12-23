@@ -117,7 +117,7 @@ internal fun MainActivity.uiPanel(key: String, title: String, content: View, reo
             LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(16), dp(14), dp(16), 0) })
         wrap.addView(content, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         wrap.addView(TextView(this).apply {
-            text = "Keep this open when tapping outside"; textSize = 13f; setTextColor(C_ACCENT); gravity = Gravity.CENTER
+            text = tr("Keep this open when tapping outside"); textSize = 13f; setTextColor(C_ACCENT); gravity = Gravity.CENTER
             setPadding(dp(16), dp(10), dp(16), dp(14))
             setOnClickListener {
                 prefs.edit().putBoolean("panel_${key}_stay", true).apply()
@@ -168,7 +168,7 @@ internal fun MainActivity.uiPanel(key: String, title: String, content: View, reo
         setPadding(dp(16), dp(4), dp(4), dp(4))
     }
     header.addView(TextView(this).apply {
-        text = "≡  $title"; textSize = 17f; setTextColor(C_TEXT); typeface = Typeface.DEFAULT_BOLD
+        text = "≡  ${tr(title)}"; textSize = 17f; setTextColor(C_TEXT); typeface = Typeface.DEFAULT_BOLD
         setPadding(0, dp(8), 0, dp(8))
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     val gear = TextView(this).apply {
@@ -177,11 +177,11 @@ internal fun MainActivity.uiPanel(key: String, title: String, content: View, reo
             val lock = prefs.getBoolean("panel_${key}_lock", false)
             val scale = prefs.getInt("panel_${key}_scale", 100)
             val al = prefs.getInt("panel_${key}_alpha", 100)
-            AlertDialog.Builder(this@uiPanel).setTitle(title).setItems(arrayOf(
-                "Stay open when tapping outside: ON",
-                "Size: $scale%", "Opacity: $al%",
-                if (lock) "Unlock (allow moving)" else "Lock in place",
-                "Close"
+            AlertDialog.Builder(this@uiPanel).setTitle(tr(title)).setItems(arrayOf(
+                tr("Stay open when tapping outside: ON"),
+                tr("Size: %s%%").format(scale), tr("Opacity: %s%%").format(al),
+                if (lock) tr("Unlock (allow moving)") else tr("Lock in place"),
+                tr("Close")
             )) { _, i ->
                 when (i) {
                     0 -> { prefs.edit().putBoolean("panel_${key}_stay", false).apply(); handle.dismiss(); reopen() }
@@ -233,7 +233,7 @@ internal fun MainActivity.uiPanel(key: String, title: String, content: View, reo
 }
 
 internal fun MainActivity.uiEdit(hint: String, number: Boolean = false): EditText = EditText(this).apply {
-    this.hint = hint
+    this.hint = tr(hint)
     setHintTextColor(C_MUTED); setTextColor(C_TEXT); textSize = 15f
     setSingleLine()
     if (number) inputType = android.text.InputType.TYPE_CLASS_NUMBER
@@ -242,7 +242,7 @@ internal fun MainActivity.uiEdit(hint: String, number: Boolean = false): EditTex
 }
 
 internal fun MainActivity.uiBtn(label: String, fill: Int, fg: Int, stroke: Int, onTap: () -> Unit): TextView = TextView(this).apply {
-    text = label; textSize = 14f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+    text = tr(label); textSize = 14f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
     setPadding(dp(14), dp(10), dp(14), dp(10))
     background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(fill); setStroke(dp(1), stroke) }
     setOnClickListener { onTap() }
@@ -251,7 +251,7 @@ internal fun MainActivity.uiBtn(label: String, fill: Int, fg: Int, stroke: Int, 
 internal fun MainActivity.uiTitle(text: String, onClose: () -> Unit): View = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
     addView(TextView(context).apply {
-        this.text = text; textSize = 20f; setTextColor(C_TEXT); typeface = Typeface.DEFAULT_BOLD
+        this.text = tr(text); textSize = 20f; setTextColor(C_TEXT); typeface = Typeface.DEFAULT_BOLD
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     addView(TextView(context).apply {
         this.text = "✕"; textSize = 20f; setTextColor(C_MUTED); setPadding(dp(12), dp(4), dp(4), dp(4))

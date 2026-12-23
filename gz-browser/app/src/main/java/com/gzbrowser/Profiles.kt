@@ -48,7 +48,7 @@ class BrowserProfileStore(private val prefs: SharedPreferences) {
 
     fun get(id: String): BrowserProfile? = items.firstOrNull { it.id == id }
 
-    fun nameOf(id: String): String = if (id.isEmpty()) mainName else get(id)?.name ?: "Profile"
+    fun nameOf(id: String): String = if (id.isEmpty()) L10n.tr(mainName) else get(id)?.name ?: L10n.tr("Profile")
 
     fun colorOf(id: String): Int = if (id.isEmpty()) mainColor else get(id)?.color ?: 0xFF607D8B.toInt()
 

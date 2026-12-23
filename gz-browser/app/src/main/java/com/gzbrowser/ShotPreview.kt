@@ -34,7 +34,7 @@ internal fun MainActivity.showShotPreview(thumb: Bitmap?) {
             elevation = dp(8).toFloat()
         }
         card.addView(ImageView(this).apply { setImageBitmap(thumb) }, LinearLayout.LayoutParams(thumb.width, thumb.height))
-        card.addView(TextView(this).apply { text = "Saved"; textSize = 11f; setTextColor(C_TEXT); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+        card.addView(TextView(this).apply { text = tr("Saved"); textSize = 11f; setTextColor(C_TEXT); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
             .apply { setMargins(dp(10), 0, 0, dp(110)) }
         content.addView(card, lp)

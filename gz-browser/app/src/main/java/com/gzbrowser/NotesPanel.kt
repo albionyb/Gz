@@ -82,7 +82,7 @@ import com.gzbrowser.MainActivity.Companion.C_TILE2
 internal fun MainActivity.showNotes() {
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(14)) }
     box.addView(TextView(this).apply {
-        text = "Tap the box to mark a task done. A battle counter counts down to zero."
+        text = tr("Tap the box to mark a task done. A battle counter counts down to zero.")
         textSize = 12f; setTextColor(C_MUTED); setPadding(0, dp(2), 0, 0)
     })
 
@@ -98,7 +98,7 @@ internal fun MainActivity.showNotes() {
         list.removeAllViews()
         if (notes.items.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "No notes yet. Add one below."; textSize = 14f; setTextColor(C_MUTED); setPadding(0, dp(18), 0, 0)
+                text = tr("No notes yet. Add one below."); textSize = 14f; setTextColor(C_MUTED); setPadding(0, dp(18), 0, 0)
             })
         }
         for (n in notes.items.toList()) {
@@ -136,15 +136,15 @@ internal fun MainActivity.showNotes() {
                 if (n.toggle && n.done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
             })
             if (counting && !n.done) textCol.addView(TextView(this).apply {
-                text = "${n.left} of ${n.total} battles left"; textSize = 11f; setTextColor(C_MUTED)
+                text = tr("%s of %s battles left").format(n.left, n.total); textSize = 11f; setTextColor(C_MUTED)
             })
             row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(this).apply {
                 text = "⋮"; textSize = 20f; setTextColor(C_MUTED); gravity = Gravity.CENTER
                 setOnClickListener {
                     AlertDialog.Builder(this@showNotes).setItems(
-                        arrayOf("Edit text", if (n.toggle) "Turn toggle off (plain note)" else "Turn toggle on",
-                            if (n.total > 0) "Battle counter: ${n.total} (change)" else "Add battle counter", "Delete")
+                        arrayOf(tr("Edit text"), if (n.toggle) tr("Turn toggle off (plain note)") else tr("Turn toggle on"),
+                            if (n.total > 0) tr("Battle counter: %s (change)").format(n.total) else tr("Add battle counter"), tr("Delete"))
                     ) { _, w ->
                         when (w) {
                             0 -> editNote(n) { rebuild() }
@@ -159,7 +159,7 @@ internal fun MainActivity.showNotes() {
             list.addView(View(this).apply { setBackgroundColor(C_DIV) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
         val toggles = notes.items.filter { it.toggle }
-        count.text = if (toggles.isEmpty()) "${notes.items.size} notes" else "${toggles.count { it.done }} of ${toggles.size} done"
+        count.text = if (toggles.isEmpty()) tr("%s notes").format(notes.items.size) else tr("%s of %s done").format(toggles.count { it.done }, toggles.size)
     }
 
     // Add row: note text, optional battle count, add button
@@ -200,23 +200,23 @@ internal fun MainActivity.showNotes() {
 internal fun MainActivity.editCounter(n: Note, done: () -> Unit) {
     val et = uiEdit("Battles (0 = no counter)", true).apply { if (n.total > 0) { setText("${n.total}"); setSelection(text.length) } }
     val wrap = LinearLayout(this).apply { setPadding(dp(20), dp(16), dp(20), 0); addView(et, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-    AlertDialog.Builder(this).setTitle("Battle counter").setView(wrap)
-        .setPositiveButton("Save") { _, _ ->
+    AlertDialog.Builder(this).setTitle(tr("Battle counter")).setView(wrap)
+        .setPositiveButton(tr("Save")) { _, _ ->
             val v = et.text.toString().trim().toIntOrNull()?.coerceIn(0, 9999) ?: 0
             n.total = v; n.left = v; n.done = false
             if (v > 0) n.toggle = true
             notes.save(); done()
         }
-        .setNegativeButton("Cancel", null).showT()
+        .setNegativeButton(tr("Cancel"), null).showT()
 }
 
 internal fun MainActivity.editNote(n: Note, done: () -> Unit) {
     val et = uiEdit("Note").apply { setText(n.text); setSelection(n.text.length) }
     val wrap = LinearLayout(this).apply { setPadding(dp(20), dp(16), dp(20), 0); addView(et, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     AlertDialog.Builder(this).setView(wrap)
-        .setPositiveButton("Save") { _, _ ->
+        .setPositiveButton(tr("Save")) { _, _ ->
             val t = et.text.toString().trim()
             if (t.isNotEmpty()) { n.text = t; notes.save(); done() }
         }
-        .setNegativeButton("Cancel", null).showT()
+        .setNegativeButton(tr("Cancel"), null).showT()
 }

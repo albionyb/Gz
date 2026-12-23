@@ -108,7 +108,7 @@ class GestureAreaView(private val act: MainActivity) : View(act) {
             c.drawRoundRect(r, dp(10f), dp(10f), line)
             txt.textAlign = Paint.Align.CENTER
             txt.color = C_TEXT; txt.textSize = dp(12f)
-            c.drawText(names[i], r.centerX(), r.centerY() - dp(3f), txt)
+            c.drawText(L10n.tr(names[i]), r.centerX(), r.centerY() - dp(3f), txt)
             txt.color = C_MUTED; txt.textSize = dp(11f)
             val a = TextUtils.ellipsize(GestureMap.label(act.gestureAction(keys[i])), txt, r.width() - dp(8f), TextUtils.TruncateAt.END)
             c.drawText(a.toString(), r.centerX(), r.centerY() + dp(14f), txt)
