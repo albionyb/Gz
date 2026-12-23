@@ -39,7 +39,7 @@ object UrlGate {
             return if (host.contains('.')) "https://$u" else null
         }
         return when (m.groupValues[1].lowercase()) {
-            "https" -> if (hasHost(u)) u else null
+            "https" -> if (hasHost(u)) "https" + u.substring(u.indexOf(':')) else null
             "http" -> if (hasHost(u)) "https" + u.substring(u.indexOf(':')) else null
             "file" -> fileInGames(u, gamesDir)
             else -> null
