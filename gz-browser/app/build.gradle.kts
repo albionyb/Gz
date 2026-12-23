@@ -53,6 +53,6 @@ kotlin {
 dependencies {
     // Multi-profile API (separate cookies / logins per profile)
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("androidx.core:core:1.13.1")   // PathParser, used by AdaptiveIcon
+    implementation("androidx.core:core:1.20.0")   // PathParser, used by AdaptiveIcon
     testImplementation("junit:junit:4.13.2")
 }
